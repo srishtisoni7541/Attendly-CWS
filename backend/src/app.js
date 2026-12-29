@@ -24,7 +24,11 @@ export function createApp() {
 
   app.use(cors({
     origin(origin, callback) {
-      if (!origin || allowedOrigins.has(origin.replace(/\/+$/, ''))) {
+      const normalizedOrigin = origin?.replace(/\/+$/, '')
+      const isVercelPreview = normalizedOrigin &&
+        /^https:\/\/attendly-[a-z0-9-]+-srishti-soni-s-projects\.vercel\.app$/.test(normalizedOrigin)
+
+      if (!origin || allowedOrigins.has(normalizedOrigin) || isVercelPreview) {
         callback(null, true)
         return
       }

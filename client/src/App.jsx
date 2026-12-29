@@ -24,7 +24,10 @@ function Login({ onLogin }) {
       localStorage.setItem('attendanceSession', JSON.stringify({ token: data.token, user: data.user }))
       onLogin(data.token, data.user)
     } catch (loginError) {
-      setError(loginError.message || 'Unable to log in.')
+      const message = loginError instanceof TypeError
+        ? 'Network failed. Internet aur live backend URL check karo.'
+        : loginError.message || 'Unable to log in.'
+      setError(message)
     } finally {
       setLoading(false)
     }

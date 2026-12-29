@@ -1,4 +1,4 @@
-const CACHE_NAME = 'attendly-v2'
+const CACHE_NAME = 'attendly-v3'
 const CORE_ASSETS = ['/', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png']
 
 self.addEventListener('install', (event) => {
@@ -16,8 +16,14 @@ self.addEventListener('activate', (event) => {
 })
 
 self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return
+  const url = new URL(event.request.url)
+
+  if (event.request.method !== 'GET' || url.pathname.startsWith('/api/')) return
+  if (url.origin !== self.location.origin) return
+
   event.respondWith(
-    fetch(event.request).catch(() => caches.match(event.request).then((cached) => cached || caches.match('/'))),
+    fetch(event.request).catch(() =>
+      caches.match(event.request).then((cached) => cached || caches.match('/')),
+    ),
   )
 })

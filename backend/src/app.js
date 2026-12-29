@@ -1,6 +1,7 @@
 import express from 'express'
 import cors from 'cors'
 import morgan from 'morgan'
+import mongoose from 'mongoose'
 import { attendanceRoutes } from './routes/attendanceRoutes.js'
 import { authRoutes } from './routes/authRoutes.js'
 
@@ -35,6 +36,13 @@ export function createApp() {
   }))
   app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev'))
   app.use(express.json())
+  app.get('/api/health', (_request, response) => {
+    const connected = mongoose.connection.readyState === 1
+    response.status(connected ? 200 : 503).json({
+      status: connected ? 'ok' : 'degraded',
+      database: connected ? 'connected' : 'disconnected',
+    })
+  })
   app.use('/api/auth', authRoutes)
   app.use('/api', attendanceRoutes)
 

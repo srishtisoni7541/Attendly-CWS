@@ -1,0 +1,856 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { env } from '../config/env.js'
+import { sessionStorage } from '../lib/storage.js'
+import { useInstallPrompt } from '../hooks/useInstallPrompt.js'
+import '../App.css'
+
+const API_URL = env.apiUrl
+
+async function fetchWithRetry(url, options = {}, attempts = 2) {
+  let lastError
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      return await fetch(url, options)
+    } catch (error) {
+      lastError = error
+      if (attempt + 1 < attempts) {
+        await new Promise((resolve) => setTimeout(resolve, 800))
+      }
+    }
+  }
+  throw lastError
+}
+
+function Login({ onLogin }) {
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  async function handleSubmit(event) {
+    event.preventDefault()
+    setError('')
+    setLoading(true)
+    try {
+      const response = await fetchWithRetry(`${API_URL}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: username.trim(), password }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error)
+      sessionStorage.set({ token: data.token, user: data.user })
+      onLogin(data.token, data.user)
+    } catch (loginError) {
+      const message = loginError instanceof TypeError
+        ? 'Network failed. Internet aur live backend URL check karo.'
+        : loginError.message || 'Unable to log in.'
+      setError(message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return (
+    <main className="login-layout min-h-[100dvh] px-4 sm:px-6">
+      <section className="login-card">
+        <div className="login-brand">
+          <div className="brand-mark">
+            <svg viewBox="0 0 24 24"><path d="M4 20V8l8-4 8 4v12M8 20v-6h8v6M8 10h.01M12 10h.01M16 10h.01"/></svg>
+          </div>
+          <span>Attend<span>ly</span></span>
+        </div>
+        <h1>Welcome back</h1>
+        <p>Sign in to your attendance account</p>
+        <form onSubmit={handleSubmit}>
+          <label htmlFor="username">Username or employee ID</label>
+          <input id="username" value={username} onChange={(event) => setUsername(event.target.value)} placeholder="Enter your username" autoComplete="username" />
+          <label htmlFor="password">Password</label>
+          <input id="password" type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" autoComplete="current-password" />
+          {error && <div className="login-error">{error}</div>}
+          <button type="submit" disabled={loading}>
+            {loading ? 'Please wait...' : 'Sign in'}
+          </button>
+        </form>
+      </section>
+    </main>
+  )
+}
+
+function AIAssistant({ token, compact = false }) {
+  const [insights, setInsights] = useState(null)
+  const [message, setMessage] = useState('')
+  const [answer, setAnswer] = useState('')
+  const [loading, setLoading] = useState(true)
+  const [chatLoading, setChatLoading] = useState(false)
+
+  useEffect(() => {
+    async function loadInsights() {
+      try {
+        const response = await fetch(`${API_URL}/api/ai/insights`, {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+        if (response.ok) setInsights((await response.json()).insights)
+      } finally {
+        setLoading(false)
+      }
+    }
+    loadInsights()
+  }, [token])
+
+  async function askAI(event) {
+    event.preventDefault()
+    if (!message.trim()) return
+    setChatLoading(true)
+    setAnswer('')
+    try {
+      const response = await fetch(`${API_URL}/api/ai/chat`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ message }),
+      })
+      const data = await response.json()
+      setAnswer(response.ok ? data.answer : data.error)
+    } catch {
+      setAnswer('AI assistant could not reach the server.')
+    } finally {
+      setChatLoading(false)
+    }
+  }
+
+  return (
+    <section className={`ai-card ${compact ? 'compact' : ''}`}>
+      <div className="ai-card-heading">
+        <div><span className="ai-spark">✦</span><div><p>AI attendance assistant</p><h2>{loading ? 'Analyzing...' : 'Smart insights'}</h2></div></div>
+        {insights?.aiEnabled && <span className="ai-live-pill">AI live</span>}
+      </div>
+      {loading ? (
+        <p className="ai-loading">Checking recent records...</p>
+      ) : insights ? (
+        <>
+          <p className="ai-summary">{insights.summary}</p>
+          {insights.anomalies?.length > 0 && (
+            <div className="ai-anomalies">
+              {insights.anomalies.slice(0, compact ? 2 : 4).map((item, index) => (
+                <div key={`${item.type}-${index}`} className={`ai-anomaly ${item.severity}`}>
+                  <strong>{item.type}</strong><span>{item.message}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <form className="ai-chat" onSubmit={askAI}>
+            <input
+              value={message}
+              onChange={(event) => setMessage(event.target.value)}
+              placeholder="Ask about today, breaks or anomalies"
+              aria-label="Ask AI assistant"
+            />
+            <button type="submit" disabled={chatLoading}>{chatLoading ? '...' : 'Ask'}</button>
+          </form>
+          {answer && <p className="ai-answer"><span>AI</span>{answer}</p>}
+        </>
+      ) : (
+        <p className="ai-loading">Insights are unavailable right now.</p>
+      )}
+    </section>
+  )
+}
+
+function Clock() {
+  const [now, setNow] = useState(new Date())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+  return (
+    <div className="clock">
+      <strong>{now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</strong>
+      <span>{now.toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' })}</span>
+    </div>
+  )
+}
+
+function Topbar({ user, onLogout, onInstall, onProfile, profileOpen, onDashboard, dashboardOpen, standalone }) {
+  return (
+    <nav className="topbar px-4 sm:px-10">
+      <div className="brand">
+        <div className="brand-mark"><svg viewBox="0 0 24 24"><path d="M4 20V8l8-4 8 4v12M8 20v-6h8v6M8 10h.01M12 10h.01M16 10h.01"/></svg></div>
+        <span>Attend<span>ly</span></span>
+      </div>
+      <div className="sidebar-navigation" aria-label="Main navigation">
+        <button type="button" className={dashboardOpen ? 'active' : ''} onClick={onDashboard}>
+          <span>⌂</span> Dashboard
+        </button>
+        <button type="button" className={profileOpen ? 'active' : ''} onClick={onProfile}>
+          <span>◉</span> Profile
+        </button>
+      </div>
+      <div className="topbar-actions">
+        <button
+          type="button"
+          className={`profile-nav-button ${profileOpen ? 'active' : ''}`}
+          onClick={onProfile}
+        >
+          Profile
+        </button>
+        {!standalone && (
+          <button type="button" className="install-button" onClick={onInstall}>
+            Install app
+          </button>
+        )}
+        <div className="topbar-avatar">{user.name.charAt(0).toUpperCase()}</div>
+        <button type="button" className="logout-button" onClick={onLogout}>Logout</button>
+      </div>
+    </nav>
+  )
+}
+
+function EmployeeProfile({ user, token, onBack }) {
+  const [profile, setProfile] = useState(user)
+  const [loading, setLoading] = useState(true)
+  const [summary, setSummary] = useState({ streak: 0, reliability: 100, monthlyCheckIns: 0 })
+
+  useEffect(() => {
+    async function loadProfile() {
+      try {
+        const [response, summaryResponse] = await Promise.all([
+          fetch(`${API_URL}/api/auth/me`, { headers: { Authorization: `Bearer ${token}` } }),
+          fetch(`${API_URL}/api/attendance/summary/me`, { headers: { Authorization: `Bearer ${token}` } }),
+        ])
+        if (response.ok) setProfile((await response.json()).user)
+        if (summaryResponse.ok) setSummary((await summaryResponse.json()).summary)
+      } finally {
+        setLoading(false)
+      }
+    }
+    loadProfile()
+  }, [token])
+
+  return (
+    <main className="profile-layout">
+      <section className="profile-page-card">
+        <div className="profile-cover employee-cover">
+          <span>MY ACCOUNT</span>
+        </div>
+        <div className="profile-content">
+          <div className="profile-identity-row">
+            <div className="profile-3d-avatar">{profile.name?.charAt(0).toUpperCase()}<span /></div>
+            <div className="profile-identity-copy">
+              <p>Employee profile</p>
+              <h1>{profile.name}</h1>
+              <div className="profile-status-row"><span className="profile-role-pill">{profile.role}</span><span className="profile-active-status"><i /> Active</span></div>
+            </div>
+            <button type="button" className="profile-back-button" onClick={onBack}>← Back to attendance</button>
+          </div>
+          <div className="profile-stats-row">
+            <article><span className="profile-stat-icon">🔥</span><div><strong>{summary.streak}</strong><small>Day streak</small></div></article>
+            <article><span className="profile-stat-icon">◎</span><div><strong>{summary.reliability}%</strong><small>Reliability</small></div></article>
+            <article><span className="profile-stat-icon">✓</span><div><strong>{summary.monthlyCheckIns}</strong><small>This month</small></div></article>
+          </div>
+          <div className="profile-section-grid">
+            <section className="profile-detail-card">
+              <div className="profile-section-heading"><div><p>Account</p><h2>Personal information</h2></div></div>
+              <div className="profile-detail-list">
+                <div><span>Full name</span><strong>{loading ? 'Loading...' : profile.name}</strong></div>
+                <div><span>Username</span><strong>{loading ? 'Loading...' : profile.username}</strong></div>
+                <div><span>Account role</span><strong>Employee</strong></div>
+                <div><span>Account status</span><strong className="active-text">Active</strong></div>
+              </div>
+            </section>
+            <section className="profile-detail-card profile-summary-card">
+              <div className="profile-section-heading"><div><p>Overview</p><h2>Attendance insights</h2></div></div>
+              <div className="profile-progress-list">
+                <div><div><span>Reliability score</span><strong>{summary.reliability}%</strong></div><i><b style={{ width: `${summary.reliability}%` }} /></i></div>
+                <div><div><span>Monthly attendance</span><strong>{summary.monthlyCheckIns} check-ins</strong></div><i><b style={{ width: `${Math.min(100, summary.monthlyCheckIns * 4)}%` }} /></i></div>
+              </div>
+              <div className="profile-tip"><span>✦</span><div><strong>Great consistency</strong><p>Keep your office check-ins and breaks accurate.</p></div></div>
+            </section>
+          </div>
+        </div>
+      </section>
+    </main>
+  )
+}
+
+function AdminProfile({ user, token, onBack }) {
+  const [profile, setProfile] = useState(user)
+  const [loading, setLoading] = useState(true)
+  const [employeeCount, setEmployeeCount] = useState(0)
+
+  useEffect(() => {
+    async function loadProfile() {
+      try {
+        const [profileResponse, employeeResponse] = await Promise.all([
+          fetch(`${API_URL}/api/auth/me`, { headers: { Authorization: `Bearer ${token}` } }),
+          fetch(`${API_URL}/api/auth/employees`, { headers: { Authorization: `Bearer ${token}` } }),
+        ])
+        if (profileResponse.ok) setProfile((await profileResponse.json()).user)
+        if (employeeResponse.ok) setEmployeeCount((await employeeResponse.json()).employees.length)
+      } finally {
+        setLoading(false)
+      }
+    }
+    loadProfile()
+  }, [token])
+
+  return (
+    <main className="profile-layout">
+      <section className="profile-page-card">
+        <div className="profile-cover admin-cover">
+          <span>ADMIN ACCOUNT</span>
+        </div>
+        <div className="profile-content">
+          <div className="profile-identity-row">
+            <div className="profile-3d-avatar admin-avatar">{profile.name?.charAt(0).toUpperCase()}<span /></div>
+            <div className="profile-identity-copy">
+              <p>Administrator profile</p>
+              <h1>{profile.name}</h1>
+              <div className="profile-status-row"><span className="profile-role-pill admin">Admin</span><span className="profile-active-status"><i /> Active</span></div>
+            </div>
+            <button type="button" className="profile-back-button" onClick={onBack}>← Back to dashboard</button>
+          </div>
+          <div className="profile-stats-row admin-profile-stats">
+            <article><span className="profile-stat-icon">👥</span><div><strong>{employeeCount}</strong><small>Employees</small></div></article>
+            <article><span className="profile-stat-icon">◆</span><div><strong>Full</strong><small>Access level</small></div></article>
+            <article><span className="profile-stat-icon">✓</span><div><strong>Active</strong><small>Account status</small></div></article>
+          </div>
+          <div className="profile-section-grid">
+            <section className="profile-detail-card">
+              <div className="profile-section-heading"><div><p>Account</p><h2>Administrator details</h2></div></div>
+              <div className="profile-detail-list">
+                <div><span>Full name</span><strong>{loading ? 'Loading...' : profile.name}</strong></div>
+                <div><span>Username</span><strong>{loading ? 'Loading...' : profile.username}</strong></div>
+                <div><span>Account role</span><strong>Administrator</strong></div>
+                <div><span>Access level</span><strong className="active-text">Full access</strong></div>
+              </div>
+            </section>
+            <section className="profile-detail-card profile-summary-card">
+              <div className="profile-section-heading"><div><p>Workspace</p><h2>Management overview</h2></div></div>
+              <div className="profile-progress-list">
+                <div><div><span>Employee accounts</span><strong>{employeeCount} managed</strong></div><i><b style={{ width: `${Math.min(100, employeeCount * 10)}%` }} /></i></div>
+                <div><div><span>Dashboard access</span><strong>Enabled</strong></div><i><b style={{ width: '100%' }} /></i></div>
+              </div>
+              <div className="profile-tip"><span>◆</span><div><strong>Administrator workspace</strong><p>You can manage employees and review attendance.</p></div></div>
+            </section>
+          </div>
+        </div>
+      </section>
+    </main>
+  )
+}
+
+function EmployeeView({ notify, user, token }) {
+  const [status, setStatus] = useState(() => navigator.geolocation ? 'idle' : 'error')
+  const [message, setMessage] = useState(() =>
+    navigator.geolocation ? 'Waiting for your location' : 'Location services are not supported by this browser.',
+  )
+  const [distance, setDistance] = useState(null)
+  const [profile, setProfile] = useState(user)
+  const [ownRecords, setOwnRecords] = useState([])
+  const [profileLoading, setProfileLoading] = useState(true)
+  const [liveLocation, setLiveLocation] = useState(null)
+  const [, setBreaks] = useState([])
+  const [activeBreak, setActiveBreak] = useState(null)
+  const [breakLoading, setBreakLoading] = useState('')
+  const [breakElapsed, setBreakElapsed] = useState(0)
+  const [summary, setSummary] = useState({
+    totalCheckIns: 0,
+    monthlyCheckIns: 0,
+    streak: 0,
+    reliability: 100,
+  })
+  const sentToday = useRef(false)
+
+  useEffect(() => {
+    async function loadProfile() {
+      try {
+        const [profileResponse, attendanceResponse, breaksResponse, summaryResponse] = await Promise.all([
+          fetch(`${API_URL}/api/auth/me`, { headers: { Authorization: `Bearer ${token}` } }),
+          fetch(`${API_URL}/api/attendance/me`, { headers: { Authorization: `Bearer ${token}` } }),
+          fetch(`${API_URL}/api/breaks/me`, { headers: { Authorization: `Bearer ${token}` } }),
+          fetch(`${API_URL}/api/attendance/summary/me`, { headers: { Authorization: `Bearer ${token}` } }),
+        ])
+        if (profileResponse.ok) setProfile((await profileResponse.json()).user)
+        if (attendanceResponse.ok) setOwnRecords((await attendanceResponse.json()).records)
+        if (summaryResponse.ok) setSummary((await summaryResponse.json()).summary)
+        if (breaksResponse.ok) {
+          const breakData = await breaksResponse.json()
+          setBreaks(breakData.breaks)
+          const active = breakData.breaks.find((record) => !record.endedAt)
+          if (active) setActiveBreak(active)
+        }
+      } finally {
+        setProfileLoading(false)
+      }
+    }
+    loadProfile()
+  }, [token])
+
+  useEffect(() => {
+    if (!navigator.geolocation) {
+      return
+    }
+    const watchId = navigator.geolocation.watchPosition(
+      async ({ coords }) => {
+        setLiveLocation({
+          latitude: coords.latitude,
+          longitude: coords.longitude,
+          accuracy: coords.accuracy,
+        })
+        if (sentToday.current) return
+        try {
+          const response = await fetch(`${API_URL}/api/attendance/check-in`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              employeeName: user.name,
+              latitude: coords.latitude,
+              longitude: coords.longitude,
+              accuracy: coords.accuracy,
+            }),
+          })
+          const data = await response.json()
+          if (!response.ok) {
+            setStatus('outside')
+            setDistance(data.distance ?? null)
+            setMessage(data.reason === 'LOW_LOCATION_ACCURACY'
+              ? 'GPS accuracy is too low for the 15 m geofence. Enable high-accuracy location.'
+              : data.error)
+            return
+          }
+          sentToday.current = true
+          setStatus('checked')
+          setDistance(data.record.distance)
+          setMessage(data.alreadyCheckedIn ? 'You have already checked in today.' : 'Attendance marked successfully!')
+          notify('Attendance status updated')
+        } catch {
+          setStatus('error')
+          setMessage('Cannot reach the server. Please try again.')
+        }
+      },
+      (error) => {
+        setStatus('error')
+        setMessage(error.code === 1 ? 'Please allow location access to continue.' : 'Unable to read your location.')
+      },
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 15000 },
+    )
+    return () => navigator.geolocation.clearWatch(watchId)
+  }, [notify, token, user.name])
+
+  useEffect(() => {
+    if (!activeBreak) {
+      return
+    }
+    const updateElapsed = () => {
+      setBreakElapsed(Math.max(0, Math.floor((Date.now() - new Date(activeBreak.startedAt).getTime()) / 1000)))
+    }
+    const timer = window.setInterval(updateElapsed, 1000)
+    return () => window.clearInterval(timer)
+  }, [activeBreak])
+
+  async function toggleBreak(type) {
+    setBreakLoading(type)
+    try {
+      const action = activeBreak?.type === type ? 'end' : 'start'
+      const response = await fetch(`${API_URL}/api/breaks/${action}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ type }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error)
+      if (action === 'start') {
+        setActiveBreak(data.breakRecord)
+        setBreakElapsed(0)
+        notify(`${type} break started`)
+      } else {
+        setActiveBreak(null)
+        setBreakElapsed(0)
+        setBreaks((current) => current.map((record) =>
+          record._id === data.breakRecord._id ? data.breakRecord : record,
+        ))
+        notify(`${type} break ended`)
+      }
+    } catch (error) {
+      notify(error.message || 'Could not update break')
+    } finally {
+      setBreakLoading('')
+    }
+  }
+
+  return (
+    <main className="employee-layout">
+      <section className="employee-card">
+        <Clock />
+        <div className="live-employee-identity">
+          <div className={`live-avatar ${status}`}>
+            {profile.name.charAt(0).toUpperCase()}
+            <span className="live-presence-dot" />
+          </div>
+          <div>
+            <strong>{profile.name}</strong>
+            <span className="live-status-label">
+              <i /> {status === 'checked' ? 'Checked in live' : status === 'outside' ? 'Outside office area' : 'Location live'}
+            </span>
+          </div>
+        </div>
+        <div className={`location-visual ${status}`}>
+          <div className="radar-ring ring-one" />
+          <div className="radar-ring ring-two" />
+          <div className="location-icon">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.1 7-12A7 7 0 1 0 5 9c0 5.9 7 12 7 12Z"/><circle cx="12" cy="9" r="2.5"/></svg>
+          </div>
+        </div>
+        <h1>Mark your attendance</h1>
+        <p className="employee-subtitle">Welcome, {user.name}. Stay inside the 15 m office radius.</p>
+        <div className={`status-box ${status}`}>
+          <span className="status-dot" />
+          <div>
+            <strong>{status === 'checked' ? 'Checked in' : status === 'outside' ? 'Outside geofence' : 'Location tracking'}</strong>
+            <p>{message}</p>
+            {distance !== null && <p className="distance">{distance} m away</p>}
+          </div>
+        </div>
+        {liveLocation && (
+          <div className="live-location-card">
+            <div className="live-location-heading">
+              <span><i /> Live location</span>
+              <strong>± {Math.round(liveLocation.accuracy)} m</strong>
+            </div>
+            <div className="live-coordinates">
+              <span>{liveLocation.latitude.toFixed(6)}</span>
+              <span>{liveLocation.longitude.toFixed(6)}</span>
+            </div>
+          </div>
+        )}
+        <div className="insight-grid">
+          <div className="insight-card">
+            <span className="insight-icon">🔥</span>
+            <div><strong>{summary.streak} day</strong><small>Attendance streak</small></div>
+          </div>
+          <div className="insight-card">
+            <span className="insight-icon">◎</span>
+            <div><strong>{summary.reliability}%</strong><small>Check-in reliability</small></div>
+          </div>
+          <div className="insight-card">
+            <span className="insight-icon">✓</span>
+            <div><strong>{summary.monthlyCheckIns}</strong><small>This month</small></div>
+          </div>
+        </div>
+        <div className="break-panel">
+          <div className="break-panel-heading">
+            <div>
+              <strong>Break center</strong>
+              <span>{activeBreak ? `${activeBreak.type} break in progress` : 'Take a short break'}</span>
+            </div>
+            {activeBreak && (
+              <div className="break-timer">
+                {String(Math.floor(breakElapsed / 60)).padStart(2, '0')}:
+                {String(breakElapsed % 60).padStart(2, '0')}
+              </div>
+            )}
+          </div>
+          <div className="break-actions">
+            {['Lunch', 'Tea'].map((type) => {
+              const isActive = activeBreak?.type === type
+              return (
+                <button
+                  type="button"
+                  key={type}
+                  className={`break-button ${isActive ? 'active' : ''}`}
+                  disabled={Boolean(activeBreak && !isActive) || breakLoading === type}
+                  onClick={() => toggleBreak(type)}
+                >
+                  <span>{type === 'Lunch' ? '🍽' : '☕'}</span>
+                  <div><strong>{isActive ? 'End break' : `Start ${type.toLowerCase()}`}</strong><small>{type} break</small></div>
+                  {breakLoading === type && <i className="break-spinner" />}
+                </button>
+              )
+            })}
+          </div>
+        </div>
+        <AIAssistant token={token} compact />
+        <div className="employee-profile">
+          <div className="profile-heading">
+            <strong>My profile</strong>
+            <span>{profileLoading ? 'Loading...' : profile.role}</span>
+          </div>
+          <div className="profile-details">
+            <div><small>Name</small><strong>{profile.name}</strong></div>
+            <div><small>Username</small><strong>{profile.username}</strong></div>
+            <div><small>My check-ins</small><strong>{ownRecords.length}</strong></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  )
+}
+
+function AdminView({ token }) {
+  const [records, setRecords] = useState([])
+  const [breakRecords, setBreakRecords] = useState([])
+  const [employees, setEmployees] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [activePanel, setActivePanel] = useState('attendance')
+  const [employeeName, setEmployeeName] = useState('')
+  const [employeeUsername, setEmployeeUsername] = useState('')
+  const [employeePassword, setEmployeePassword] = useState('')
+  const [employeeMessage, setEmployeeMessage] = useState('')
+  const [creatingEmployee, setCreatingEmployee] = useState(false)
+
+  const loadEmployees = useCallback(async () => {
+    try {
+      const response = await fetch(`${API_URL}/api/auth/employees`, {
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (!response.ok) throw new Error()
+      setEmployees((await response.json()).employees)
+    } catch {
+      setEmployeeMessage('Could not load employee accounts.')
+    }
+  }, [token])
+
+  async function createEmployee(event) {
+    event.preventDefault()
+    setEmployeeMessage('')
+    setCreatingEmployee(true)
+    try {
+      const response = await fetch(`${API_URL}/api/auth/employees`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          name: employeeName.trim(),
+          username: employeeUsername.trim(),
+          password: employeePassword,
+        }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error)
+      setEmployeeMessage(`${data.user.name} was created successfully.`)
+      setEmployeeName('')
+      setEmployeeUsername('')
+      setEmployeePassword('')
+      loadEmployees()
+    } catch (createError) {
+      setEmployeeMessage(createError.message || 'Could not create employee.')
+    } finally {
+      setCreatingEmployee(false)
+    }
+  }
+
+  function exportAttendance() {
+    const header = ['Employee', 'Date', 'Check-in time', 'Distance (m)', 'GPS accuracy (m)']
+    const rows = records.map((record) => [
+      record.employeeName,
+      record.date,
+      record.checkInAt,
+      record.distance,
+      record.accuracy ?? '',
+    ])
+    const csv = [header, ...rows]
+      .map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(','))
+      .join('\n')
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `attendly-attendance-${new Date().toISOString().slice(0, 10)}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
+
+  const loadRecords = useCallback(async () => {
+    try {
+      const [response, breaksResponse] = await Promise.all([
+        fetch(`${API_URL}/api/attendance`, { headers: { Authorization: `Bearer ${token}` } }),
+        fetch(`${API_URL}/api/breaks`, { headers: { Authorization: `Bearer ${token}` } }),
+      ])
+      if (!response.ok) throw new Error()
+      const data = await response.json()
+      setRecords(data.records)
+      if (breaksResponse.ok) setBreakRecords((await breaksResponse.json()).breaks)
+      setError('')
+    } catch {
+      setError('Could not load attendance records.')
+    } finally {
+      setLoading(false)
+    }
+  }, [token])
+
+  useEffect(() => {
+    const initialLoad = window.setTimeout(loadRecords, 0)
+    const initialEmployeesLoad = window.setTimeout(loadEmployees, 0)
+    const timer = window.setInterval(loadRecords, 5000)
+    return () => {
+      window.clearTimeout(initialLoad)
+      window.clearTimeout(initialEmployeesLoad)
+      window.clearInterval(timer)
+    }
+  }, [loadEmployees, loadRecords])
+
+  const today = new Date().toISOString().slice(0, 10)
+  const todayRecords = records.filter((record) => record.date === today)
+
+  return (
+    <main className="admin-layout">
+      <header className="admin-header">
+        <div><p className="eyebrow">Attendance overview</p><h1>Good morning, Admin</h1></div>
+        <div className="admin-header-actions">
+          <button className="export-button" type="button" onClick={exportAttendance}>
+            Export CSV
+          </button>
+          <button className="refresh-button" type="button" onClick={loadRecords}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.34 5.66M20 4v7h-7"/></svg>Refresh
+          </button>
+        </div>
+      </header>
+      <div className="admin-panel-tabs">
+        <button type="button" className={activePanel === 'attendance' ? 'active' : ''} onClick={() => setActivePanel('attendance')}>Attendance</button>
+        <button type="button" className={activePanel === 'employees' ? 'active' : ''} onClick={() => setActivePanel('employees')}>Employees</button>
+      </div>
+      {activePanel === 'attendance' ? (
+      <>
+      <section className="stats-grid">
+        <article><div className="stat-icon green"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></div><div><p>Present today</p><strong>{todayRecords.length}</strong></div></article>
+        <article><div className="stat-icon blue"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></div><div><p>Total check-ins</p><strong>{records.length}</strong></div></article>
+        <article><div className="stat-icon orange"><svg viewBox="0 0 24 24"><path d="M12 21s7-6.1 7-12A7 7 0 1 0 5 9c0 5.9 7 12 7 12Z"/><circle cx="12" cy="9" r="2.5"/></svg></div><div><p>Office radius</p><strong>15 m</strong></div></article>
+        <article><div className="stat-icon purple"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V10l7-5 7 5v11M9 21v-6h6v6"/></svg></div><div><p>Breaks today</p><strong>{breakRecords.filter((record) => record.date === today).length}</strong></div></article>
+      </section>
+      <AIAssistant token={token} compact />
+      <section className="table-card break-log-card">
+        <div className="table-heading"><div><h2>Break activity</h2><p>Lunch and tea break logs</p></div><span className="live-pill"><i /> Live</span></div>
+        {breakRecords.length === 0 ? (
+          <div className="empty-state"><strong>No break activity</strong><p>Employee breaks will appear here.</p></div>
+        ) : (
+          <div className="table-wrap"><table><thead><tr><th>Employee</th><th>Break</th><th>Started</th><th>Duration</th></tr></thead><tbody>
+            {breakRecords.slice(0, 8).map((record) => (
+              <tr key={record._id || record.id}><td><strong>{record.employeeName}</strong></td><td><span className="present-pill">{record.type}</span></td><td>{new Date(record.startedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td><td>{record.endedAt ? `${record.durationMinutes} min` : 'In progress'}</td></tr>
+            ))}
+          </tbody></table></div>
+        )}
+      </section>
+      </>
+      ) : (
+      <section className="employee-management">
+        <form className="employee-create-card" onSubmit={createEmployee}>
+          <div className="employee-create-heading"><h2>Add employee</h2><p>Create a login for a new employee</p></div>
+          <label htmlFor="employee-name">Full name</label>
+          <input id="employee-name" value={employeeName} onChange={(event) => setEmployeeName(event.target.value)} placeholder="Employee full name" />
+          <label htmlFor="employee-username">Email or username</label>
+          <input id="employee-username" value={employeeUsername} onChange={(event) => setEmployeeUsername(event.target.value)} placeholder="employee@company.com" />
+          <label htmlFor="employee-password">Password</label>
+          <input id="employee-password" type="password" value={employeePassword} onChange={(event) => setEmployeePassword(event.target.value)} placeholder="Minimum 6 characters" />
+          {employeeMessage && <div className="employee-message">{employeeMessage}</div>}
+          <button type="submit" className="employee-create-button" disabled={creatingEmployee}>
+            {creatingEmployee ? (
+              <><span className="button-spinner" />Creating employee...</>
+            ) : 'Create employee'}
+          </button>
+        </form>
+        <div className="employee-list-card">
+          <div className="table-heading"><div><h2>Employee accounts</h2><p>{employees.length} employees</p></div></div>
+          {employees.length === 0 ? (
+            <div className="empty-state"><strong>No employee accounts</strong><p>Create one using the form.</p></div>
+          ) : (
+            <div className="table-wrap"><table><thead><tr><th>Employee</th><th>Username</th><th>Role</th></tr></thead><tbody>
+              {employees.map((employee) => (
+                <tr key={employee.id}><td><div className="employee-name"><span>{employee.name.charAt(0).toUpperCase()}</span><strong>{employee.name}</strong></div></td><td>{employee.username}</td><td><span className="present-pill">Employee</span></td></tr>
+              ))}
+            </tbody></table></div>
+          )}
+        </div>
+      </section>
+      )}
+      {activePanel === 'attendance' && (
+      <section className="table-card">
+        <div className="table-heading"><div><h2>Today&apos;s attendance</h2><p>{todayRecords.length} employees checked in</p></div><span className="live-pill"><i /> Live</span></div>
+        {error && <div className="table-error">{error}</div>}
+        {loading ? <div className="empty-state">Loading records...</div> : todayRecords.length === 0 ? (
+          <div className="empty-state"><div className="empty-icon">✓</div><strong>No check-ins yet</strong><p>Employee records will appear here automatically.</p></div>
+        ) : (
+          <div className="table-wrap"><table><thead><tr><th>Employee</th><th>Check-in time</th><th>Status</th><th>Distance</th><th>GPS signal</th></tr></thead><tbody>
+            {todayRecords.map((record) => (
+              <tr key={record.id}><td><div className="employee-name"><span>{record.employeeName.charAt(0).toUpperCase()}<i className="table-live-dot" /></span><strong>{record.employeeName}</strong></div></td><td>{new Date(record.checkInAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td><td><span className="present-pill">Present</span></td><td>{record.distance} m</td><td>{record.accuracy && record.accuracy > 50 ? <span className="anomaly-pill">Review GPS</span> : <span className="signal-pill">Good</span>}</td></tr>
+            ))}
+          </tbody></table></div>
+        )}
+      </section>
+      )}
+    </main>
+  )
+}
+
+function App() {
+  const [session, setSession] = useState(() => sessionStorage.get())
+  const [toast, setToast] = useState('')
+  const { install } = useInstallPrompt()
+  const [profileOpen, setProfileOpen] = useState(false)
+  const [standalone] = useState(
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true,
+  )
+
+  useEffect(() => {
+    if (!toast) return
+    const timer = setTimeout(() => setToast(''), 3000)
+    return () => clearTimeout(timer)
+  }, [toast])
+
+  function login(token, user) {
+    setSession({ token, user })
+  }
+
+  function logout() {
+    sessionStorage.clear()
+    setSession(null)
+    setProfileOpen(false)
+  }
+
+  async function installApp() {
+    const installed = await install()
+    if (!installed) {
+      setToast(/iPhone|iPad|iPod/i.test(navigator.userAgent)
+        ? 'iPhone/iPad: Share button dabao, phir Add to Home Screen.'
+        : 'Chrome menu > Install app ya Add to Home screen use karo.')
+    }
+  }
+
+  if (!session) return <Login onLogin={login} />
+
+  return (
+    <div className="app-shell">
+      <Topbar
+        user={session.user}
+        onLogout={logout}
+        onInstall={installApp}
+        onProfile={() => setProfileOpen(true)}
+        profileOpen={profileOpen}
+        onDashboard={() => setProfileOpen(false)}
+        dashboardOpen={!profileOpen}
+        standalone={standalone}
+      />
+      {profileOpen
+        ? session.user.role === 'admin'
+          ? <AdminProfile user={session.user} token={session.token} onBack={() => setProfileOpen(false)} />
+          : <EmployeeProfile user={session.user} token={session.token} onBack={() => setProfileOpen(false)} />
+        : session.user.role === 'admin'
+        ? <AdminView token={session.token} />
+        : <EmployeeView notify={setToast} user={session.user} token={session.token} />}
+      {toast && <div className="toast">{toast}</div>}
+    </div>
+  )
+}
+
+export default App

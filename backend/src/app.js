@@ -4,6 +4,7 @@ import morgan from 'morgan'
 import mongoose from 'mongoose'
 import { attendanceRoutes } from './routes/attendanceRoutes.js'
 import { authRoutes } from './routes/authRoutes.js'
+import { aiRoutes } from './routes/aiRoutes.js'
 
 export function createApp() {
   const app = express()
@@ -49,6 +50,7 @@ export function createApp() {
   })
   app.use('/api/auth', authRoutes)
   app.use('/api', attendanceRoutes)
+  app.use('/api/ai', aiRoutes)
 
   app.use((error, _request, response, _next) => {
     console.error(error)

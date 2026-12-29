@@ -70,7 +70,7 @@ function Clock() {
   )
 }
 
-function Topbar({ user, onLogout, installPrompt, onInstall, onProfile, profileOpen, onDashboard, dashboardOpen }) {
+function Topbar({ user, onLogout, installPrompt, onInstall, onProfile, profileOpen, onDashboard, dashboardOpen, standalone }) {
   return (
     <nav className="topbar px-4 sm:px-10">
       <div className="brand">
@@ -93,7 +93,7 @@ function Topbar({ user, onLogout, installPrompt, onInstall, onProfile, profileOp
         >
           Profile
         </button>
-        {installPrompt && (
+        {!standalone && (
           <button type="button" className="install-button" onClick={onInstall}>
             Install app
           </button>
@@ -694,6 +694,10 @@ function App() {
   const [toast, setToast] = useState('')
   const [installPrompt, setInstallPrompt] = useState(null)
   const [profileOpen, setProfileOpen] = useState(false)
+  const [standalone, setStandalone] = useState(
+    window.matchMedia('(display-mode: standalone)').matches ||
+    window.navigator.standalone === true,
+  )
 
   useEffect(() => {
     const handleBeforeInstall = (event) => {
@@ -721,7 +725,12 @@ function App() {
   }
 
   async function installApp() {
-    if (!installPrompt) return
+    if (!installPrompt) {
+      setToast(/iPhone|iPad|iPod/i.test(navigator.userAgent)
+        ? 'iPhone/iPad: Share button dabao, phir Add to Home Screen.'
+        : 'Chrome menu > Install app ya Add to Home screen use karo.')
+      return
+    }
     await installPrompt.prompt()
     await installPrompt.userChoice
     setInstallPrompt(null)
@@ -740,6 +749,7 @@ function App() {
         profileOpen={profileOpen}
         onDashboard={() => setProfileOpen(false)}
         dashboardOpen={!profileOpen}
+        standalone={standalone}
       />
       {profileOpen
         ? session.user.role === 'admin'

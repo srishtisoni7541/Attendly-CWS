@@ -1,5 +1,5 @@
-const CACHE_NAME = 'attendly-v1'
-const CORE_ASSETS = ['/', '/manifest.webmanifest', '/icon.svg']
+const CACHE_NAME = 'attendly-v2'
+const CORE_ASSETS = ['/', '/manifest.webmanifest', '/icon.svg', '/icon-192.png', '/icon-512.png']
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_ASSETS)))

@@ -10,7 +10,7 @@ export function validateEnvironment() {
     throw new Error('JWT_SECRET must contain at least 32 characters.')
   }
 
-  if (process.env.ADMIN_PASSWORD.length < 10) {
-    throw new Error('ADMIN_PASSWORD must contain at least 10 characters.')
+  if (process.env.ADMIN_PASSWORD.length < 6) {
+    throw new Error('ADMIN_PASSWORD must contain at least 6 characters.')
   }
 }

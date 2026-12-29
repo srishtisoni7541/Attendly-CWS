@@ -808,6 +808,8 @@ function AdminView({ token }) {
 function App() {
   const [session, setSession] = useState(() => sessionStorage.get())
   const [toast, setToast] = useState('')
+  const [updateAvailable, setUpdateAvailable] = useState(false)
+  const [waitingWorker, setWaitingWorker] = useState(null)
   const { install } = useInstallPrompt()
   const [profileOpen, setProfileOpen] = useState(false)
   const [aiOpen, setAIOpen] = useState(false)
@@ -821,6 +823,45 @@ function App() {
     const timer = setTimeout(() => setToast(''), 3000)
     return () => clearTimeout(timer)
   }, [toast])
+
+  useEffect(() => {
+    const handleRegistrationReady = (event) => {
+      const registration = event.detail.registration
+      setWaitingWorker(registration.waiting)
+      if (registration.waiting) setUpdateAvailable(true)
+
+      const refreshTimer = window.setInterval(() => {
+        registration.update().catch(() => {})
+      }, 60 * 1000)
+      window.__attendanceUpdateTimer = refreshTimer
+    }
+    const handleUpdateReady = () => setUpdateAvailable(true)
+    const handleControllerChanged = () => window.location.reload()
+
+    window.addEventListener('sw-registration-ready', handleRegistrationReady)
+    window.addEventListener('sw-update-ready', handleUpdateReady)
+    window.addEventListener('sw-controller-changed', handleControllerChanged)
+
+    return () => {
+      window.removeEventListener('sw-registration-ready', handleRegistrationReady)
+      window.removeEventListener('sw-update-ready', handleUpdateReady)
+      window.removeEventListener('sw-controller-changed', handleControllerChanged)
+      if (window.__attendanceUpdateTimer) {
+        window.clearInterval(window.__attendanceUpdateTimer)
+      }
+    }
+  }, [])
+
+  useEffect(() => {
+    async function findWaitingWorker() {
+      const registration = await navigator.serviceWorker?.getRegistration()
+      if (registration?.waiting) {
+        setWaitingWorker(registration.waiting)
+        setUpdateAvailable(true)
+      }
+    }
+    if ('serviceWorker' in navigator) findWaitingWorker()
+  }, [])
 
   function login(token, user) {
     setSession({ token, user })
@@ -840,6 +881,16 @@ function App() {
         ? 'iPhone/iPad: Share button dabao, phir Add to Home Screen.'
         : 'Chrome menu > Install app ya Add to Home screen use karo.')
     }
+  }
+
+  function applyUpdate() {
+    if (waitingWorker) {
+      waitingWorker.postMessage({ type: 'SKIP_WAITING' })
+      return
+    }
+    navigator.serviceWorker?.getRegistration().then((registration) => {
+      registration?.waiting?.postMessage({ type: 'SKIP_WAITING' })
+    })
   }
 
   if (!session) return <Login onLogin={login} />
@@ -881,6 +932,16 @@ function App() {
         ? <AdminView token={session.token} />
         : <EmployeeView notify={setToast} user={session.user} token={session.token} />}
       {toast && <div className="toast">{toast}</div>}
+      {updateAvailable && (
+        <div className="update-banner" role="status" aria-live="polite">
+          <div>
+            <strong>New update available</strong>
+            <span>Latest features and fixes are ready.</span>
+          </div>
+          <button type="button" onClick={applyUpdate}>Update now</button>
+          <button type="button" className="update-dismiss" onClick={() => setUpdateAvailable(false)} aria-label="Dismiss update">×</button>
+        </div>
+      )}
     </div>
   )
 }

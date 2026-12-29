@@ -263,6 +263,49 @@ td { height: 68px; padding: 0 24px; border-top: 1px solid var(--line); font-size
 .signal-pill { background: #edf8f4; color: #4b9d82; }
 .anomaly-pill { background: #fff3e8; color: #b87543; }
 .toast { position: fixed; right: 28px; bottom: 28px; background: #172033; color: white; border-radius: 10px; padding: 14px 18px; box-shadow: 0 12px 30px rgba(23,32,51,.24); font-size: 13px; z-index: 50; }
+.update-banner {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 60;
+  width: min(520px, calc(100% - 32px));
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: 1fr auto 28px;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid rgba(255,255,255,.12);
+  border-radius: 14px;
+  background: #172033;
+  color: white;
+  padding: 12px 12px 12px 16px;
+  box-shadow: 0 16px 40px rgba(23,32,51,.28);
+}
+.update-banner > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.update-banner strong { font-size: 13px; }
+.update-banner span { color: #bcc5d2; font-size: 10px; margin-top: 2px; }
+.update-banner button {
+  height: 38px;
+  border: 0;
+  border-radius: 9px;
+  background: #64bea5;
+  color: #172033;
+  padding: 0 12px;
+  font-size: 12px;
+  font-weight: 900;
+  cursor: pointer;
+}
+.update-banner .update-dismiss {
+  width: 28px;
+  padding: 0;
+  background: transparent;
+  color: #d3dae5;
+  font-size: 20px;
+}
 .admin-panel-tabs { display: flex; gap: 6px; margin: -12px 0 20px; border-bottom: 1px solid var(--line); }
 .admin-panel-tabs button { border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); padding: 12px 16px 10px; font-size: 13px; font-weight: 800; cursor: pointer; }
 .admin-panel-tabs button.active { color: #55a991; border-bottom-color: #64bea5; }
@@ -464,6 +507,10 @@ td { height: 68px; padding: 0 24px; border-top: 1px solid var(--line); font-size
     padding-bottom: calc(86px + env(safe-area-inset-bottom));
   }
   .toast { left: 12px; right: 12px; bottom: 80px; text-align: center; }
+  .update-banner {
+    bottom: calc(78px + env(safe-area-inset-bottom));
+    grid-template-columns: minmax(0, 1fr) auto 28px;
+  }
 }
 
 @media (min-width: 761px) {

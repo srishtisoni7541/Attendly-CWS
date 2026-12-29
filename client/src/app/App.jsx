@@ -173,7 +173,7 @@ function Clock() {
   )
 }
 
-function Topbar({ user, onLogout, onInstall, onProfile, profileOpen, onDashboard, dashboardOpen, standalone }) {
+function Topbar({ user, onLogout, onInstall, onProfile, profileOpen, onAI, aiOpen, onDashboard, dashboardOpen, standalone }) {
   return (
     <nav className="topbar px-4 sm:px-10">
       <div className="brand">
@@ -183,6 +183,9 @@ function Topbar({ user, onLogout, onInstall, onProfile, profileOpen, onDashboard
       <div className="sidebar-navigation" aria-label="Main navigation">
         <button type="button" className={dashboardOpen ? 'active' : ''} onClick={onDashboard}>
           <span>⌂</span> Dashboard
+        </button>
+        <button type="button" className={aiOpen ? 'active' : ''} onClick={onAI}>
+          <span>✦</span> AI
         </button>
         <button type="button" className={profileOpen ? 'active' : ''} onClick={onProfile}>
           <span>◉</span> Profile
@@ -719,8 +722,13 @@ function AdminView({ token }) {
       <div className="admin-panel-tabs">
         <button type="button" className={activePanel === 'attendance' ? 'active' : ''} onClick={() => setActivePanel('attendance')}>Attendance</button>
         <button type="button" className={activePanel === 'employees' ? 'active' : ''} onClick={() => setActivePanel('employees')}>Employees</button>
+        <button type="button" className={activePanel === 'ai' ? 'active' : ''} onClick={() => setActivePanel('ai')}>AI Insights</button>
       </div>
-      {activePanel === 'attendance' ? (
+      {activePanel === 'ai' ? (
+      <section className="ai-panel">
+        <AIAssistant token={token} />
+      </section>
+      ) : activePanel === 'attendance' ? (
       <>
       <section className="stats-grid">
         <article><div className="stat-icon green"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg></div><div><p>Present today</p><strong>{todayRecords.length}</strong></div></article>
@@ -728,7 +736,6 @@ function AdminView({ token }) {
         <article><div className="stat-icon orange"><svg viewBox="0 0 24 24"><path d="M12 21s7-6.1 7-12A7 7 0 1 0 5 9c0 5.9 7 12 7 12Z"/><circle cx="12" cy="9" r="2.5"/></svg></div><div><p>Office radius</p><strong>15 m</strong></div></article>
         <article><div className="stat-icon purple"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V10l7-5 7 5v11M9 21v-6h6v6"/></svg></div><div><p>Breaks today</p><strong>{breakRecords.filter((record) => record.date === today).length}</strong></div></article>
       </section>
-      <AIAssistant token={token} compact />
       <section className="table-card break-log-card">
         <div className="table-heading"><div><h2>Break activity</h2><p>Lunch and tea break logs</p></div><span className="live-pill"><i /> Live</span></div>
         {breakRecords.length === 0 ? (
@@ -797,6 +804,7 @@ function App() {
   const [toast, setToast] = useState('')
   const { install } = useInstallPrompt()
   const [profileOpen, setProfileOpen] = useState(false)
+  const [aiOpen, setAIOpen] = useState(false)
   const [standalone] = useState(
     window.matchMedia('(display-mode: standalone)').matches ||
     window.navigator.standalone === true,
@@ -816,6 +824,7 @@ function App() {
     sessionStorage.clear()
     setSession(null)
     setProfileOpen(false)
+    setAIOpen(false)
   }
 
   async function installApp() {
@@ -835,13 +844,30 @@ function App() {
         user={session.user}
         onLogout={logout}
         onInstall={installApp}
-        onProfile={() => setProfileOpen(true)}
+        onProfile={() => {
+          setAIOpen(false)
+          setProfileOpen(true)
+        }}
         profileOpen={profileOpen}
-        onDashboard={() => setProfileOpen(false)}
-        dashboardOpen={!profileOpen}
+        onAI={() => {
+          setProfileOpen(false)
+          setAIOpen(true)
+        }}
+        aiOpen={aiOpen}
+        onDashboard={() => {
+          setProfileOpen(false)
+          setAIOpen(false)
+        }}
+        dashboardOpen={!profileOpen && !aiOpen}
         standalone={standalone}
       />
-      {profileOpen
+      {aiOpen
+        ? (
+          <main className={session.user.role === 'admin' ? 'admin-layout ai-page' : 'employee-layout ai-page'}>
+            <AIAssistant token={session.token} />
+          </main>
+        )
+        : profileOpen
         ? session.user.role === 'admin'
           ? <AdminProfile user={session.user} token={session.token} onBack={() => setProfileOpen(false)} />
           : <EmployeeProfile user={session.user} token={session.token} onBack={() => setProfileOpen(false)} />

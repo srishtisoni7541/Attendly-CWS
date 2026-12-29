@@ -33,6 +33,7 @@ export function createApp() {
   ])
 
   app.use(cors({
+    credentials: true,
     origin(origin, callback) {
       const normalizedOrigin = origin?.replace(/\/+$/, '')
       const isVercelPreview = normalizedOrigin &&

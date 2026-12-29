@@ -89,6 +89,7 @@ function AIAssistant({ token, compact = false }) {
     async function loadInsights() {
       try {
         const response = await fetch(`${API_URL}/api/ai/insights`, {
+          credentials: 'include',
           headers: { Authorization: `Bearer ${token}` },
         })
         if (response.ok) setInsights((await response.json()).insights)
@@ -107,6 +108,7 @@ function AIAssistant({ token, compact = false }) {
     try {
       const response = await fetch(`${API_URL}/api/ai/chat`, {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
@@ -221,8 +223,8 @@ function EmployeeProfile({ user, token, onBack, onAI }) {
     async function loadProfile() {
       try {
         const [response, summaryResponse] = await Promise.all([
-          fetch(`${API_URL}/api/auth/me`, { headers: { Authorization: `Bearer ${token}` } }),
-          fetch(`${API_URL}/api/attendance/summary/me`, { headers: { Authorization: `Bearer ${token}` } }),
+          fetch(`${API_URL}/api/auth/me`, { credentials: 'include', headers: { Authorization: `Bearer ${token}` } }),
+          fetch(`${API_URL}/api/attendance/summary/me`, { credentials: 'include', headers: { Authorization: `Bearer ${token}` } }),
         ])
         if (response.ok) setProfile((await response.json()).user)
         if (summaryResponse.ok) setSummary((await summaryResponse.json()).summary)
@@ -291,8 +293,8 @@ function AdminProfile({ user, token, onBack, onAI }) {
     async function loadProfile() {
       try {
         const [profileResponse, employeeResponse] = await Promise.all([
-          fetch(`${API_URL}/api/auth/me`, { headers: { Authorization: `Bearer ${token}` } }),
-          fetch(`${API_URL}/api/auth/employees`, { headers: { Authorization: `Bearer ${token}` } }),
+          fetch(`${API_URL}/api/auth/me`, { credentials: 'include', headers: { Authorization: `Bearer ${token}` } }),
+          fetch(`${API_URL}/api/auth/employees`, { credentials: 'include', headers: { Authorization: `Bearer ${token}` } }),
         ])
         if (profileResponse.ok) setProfile((await profileResponse.json()).user)
         if (employeeResponse.ok) setEmployeeCount((await employeeResponse.json()).employees.length)
@@ -377,11 +379,12 @@ function EmployeeView({ notify, user, token }) {
   useEffect(() => {
     async function loadProfile() {
       try {
+        const requestOptions = { credentials: 'include', headers: { Authorization: `Bearer ${token}` } }
         const [profileResponse, attendanceResponse, breaksResponse, summaryResponse] = await Promise.all([
-          fetch(`${API_URL}/api/auth/me`, { headers: { Authorization: `Bearer ${token}` } }),
-          fetch(`${API_URL}/api/attendance/me`, { headers: { Authorization: `Bearer ${token}` } }),
-          fetch(`${API_URL}/api/breaks/me`, { headers: { Authorization: `Bearer ${token}` } }),
-          fetch(`${API_URL}/api/attendance/summary/me`, { headers: { Authorization: `Bearer ${token}` } }),
+          fetch(`${API_URL}/api/auth/me`, requestOptions),
+          fetch(`${API_URL}/api/attendance/me`, requestOptions),
+          fetch(`${API_URL}/api/breaks/me`, requestOptions),
+          fetch(`${API_URL}/api/attendance/summary/me`, requestOptions),
         ])
         if (profileResponse.ok) setProfile((await profileResponse.json()).user)
         if (attendanceResponse.ok) setOwnRecords((await attendanceResponse.json()).records)
@@ -414,6 +417,7 @@ function EmployeeView({ notify, user, token }) {
         try {
           const response = await fetch(`${API_URL}/api/attendance/check-in`, {
             method: 'POST',
+            credentials: 'include',
             headers: {
               'Content-Type': 'application/json',
               Authorization: `Bearer ${token}`,
@@ -470,6 +474,7 @@ function EmployeeView({ notify, user, token }) {
       const action = activeBreak?.type === type ? 'end' : 'start'
       const response = await fetch(`${API_URL}/api/breaks/${action}`, {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
@@ -621,6 +626,7 @@ function AdminView({ token }) {
   const loadEmployees = useCallback(async () => {
     try {
       const response = await fetch(`${API_URL}/api/auth/employees`, {
+        credentials: 'include',
         headers: { Authorization: `Bearer ${token}` },
       })
       if (!response.ok) throw new Error()
@@ -637,6 +643,7 @@ function AdminView({ token }) {
     try {
       const response = await fetch(`${API_URL}/api/auth/employees`, {
         method: 'POST',
+        credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
@@ -684,8 +691,8 @@ function AdminView({ token }) {
   const loadRecords = useCallback(async () => {
     try {
       const [response, breaksResponse] = await Promise.all([
-        fetch(`${API_URL}/api/attendance`, { headers: { Authorization: `Bearer ${token}` } }),
-        fetch(`${API_URL}/api/breaks`, { headers: { Authorization: `Bearer ${token}` } }),
+        fetch(`${API_URL}/api/attendance`, { credentials: 'include', headers: { Authorization: `Bearer ${token}` } }),
+        fetch(`${API_URL}/api/breaks`, { credentials: 'include', headers: { Authorization: `Bearer ${token}` } }),
       ])
       if (!response.ok) throw new Error()
       const data = await response.json()

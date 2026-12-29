@@ -3,7 +3,7 @@ import bcrypt from 'bcryptjs'
 import { User } from '../models/userModel.js'
 
 function getSecret() {
-  return process.env.JWT_SECRET || 'change-this-secret-in-production'
+  return process.env.JWT_SECRET
 }
 
 export const authController = {
@@ -50,8 +50,8 @@ export const authController = {
 
       let session
       if (
-        username === (process.env.ADMIN_USERNAME || 'admin').toLowerCase() &&
-        password === (process.env.ADMIN_PASSWORD || 'admin123')
+        username === process.env.ADMIN_USERNAME.trim().toLowerCase() &&
+        password === process.env.ADMIN_PASSWORD
       ) {
         session = { role: 'admin', name: 'Administrator', username }
       } else {
@@ -63,6 +63,13 @@ export const authController = {
       }
 
       const token = jwt.sign(session, getSecret(), { expiresIn: '8h' })
+      response.cookie('attendanceToken', token, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        maxAge: 8 * 60 * 60 * 1000,
+        path: '/',
+      })
       response.json({ token, user: session })
     } catch (error) {
       next(error)

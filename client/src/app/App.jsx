@@ -34,6 +34,7 @@ function Login({ onLogin }) {
     try {
       const response = await fetchWithRetry(`${API_URL}/api/auth/login`, {
         method: 'POST',
+        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: username.trim(), password }),
       })
@@ -868,6 +869,10 @@ function App() {
   }
 
   function logout() {
+    fetch(`${API_URL}/api/auth/logout`, {
+      method: 'POST',
+      credentials: 'include',
+    }).catch(() => {})
     sessionStorage.clear()
     setSession(null)
     setProfileOpen(false)

@@ -1,13 +1,14 @@
 import jwt from 'jsonwebtoken'
 
 function getSecret() {
-  return process.env.JWT_SECRET || 'change-this-secret-in-production'
+  return process.env.JWT_SECRET
 }
 
 export function requireRole(...allowedRoles) {
   return (request, response, next) => {
     const authorization = request.headers.authorization
-    const token = authorization?.startsWith('Bearer ') ? authorization.slice(7) : null
+    const bearerToken = authorization?.startsWith('Bearer ') ? authorization.slice(7) : null
+    const token = bearerToken || request.cookies?.attendanceToken
     if (!token) return response.status(401).json({ error: 'Please log in.' })
 
     try {

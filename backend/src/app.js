@@ -2,12 +2,21 @@ import express from 'express'
 import cors from 'cors'
 import morgan from 'morgan'
 import mongoose from 'mongoose'
+import helmet from 'helmet'
+import cookieParser from 'cookie-parser'
+import { rateLimit } from 'express-rate-limit'
 import { attendanceRoutes } from './routes/attendanceRoutes.js'
 import { authRoutes } from './routes/authRoutes.js'
 import { aiRoutes } from './routes/aiRoutes.js'
 
 export function createApp() {
   const app = express()
+  app.disable('x-powered-by')
+  app.set('trust proxy', 1)
+  app.use(helmet({
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
+  }))
+  app.use(cookieParser())
   const configuredOrigins = (
     process.env.CORS_ORIGINS ||
     process.env.FRONTEND_URL ||
@@ -40,7 +49,14 @@ export function createApp() {
     allowedHeaders: ['Content-Type', 'Authorization'],
   }))
   app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev'))
-  app.use(express.json())
+  app.use(express.json({ limit: '32kb' }))
+  app.use('/api/auth/login', rateLimit({
+    windowMs: 15 * 60 * 1000,
+    limit: 10,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    message: { error: 'Too many login attempts. Try again later.' },
+  }))
   app.get('/api/health', (_request, response) => {
     const connected = mongoose.connection.readyState === 1
     response.status(connected ? 200 : 503).json({

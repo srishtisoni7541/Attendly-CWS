@@ -211,7 +211,7 @@ function Topbar({ user, onLogout, onInstall, onProfile, profileOpen, onAI, aiOpe
   )
 }
 
-function EmployeeProfile({ user, token, onBack }) {
+function EmployeeProfile({ user, token, onBack, onAI }) {
   const [profile, setProfile] = useState(user)
   const [loading, setLoading] = useState(true)
   const [summary, setSummary] = useState({ streak: 0, reliability: 100, monthlyCheckIns: 0 })
@@ -246,7 +246,10 @@ function EmployeeProfile({ user, token, onBack }) {
               <h1>{profile.name}</h1>
               <div className="profile-status-row"><span className="profile-role-pill">{profile.role}</span><span className="profile-active-status"><i /> Active</span></div>
             </div>
-            <button type="button" className="profile-back-button" onClick={onBack}>← Back to attendance</button>
+            <div className="profile-action-buttons">
+              <button type="button" className="profile-ai-button" onClick={onAI}>✦ AI Insights</button>
+              <button type="button" className="profile-back-button" onClick={onBack}>← Back to attendance</button>
+            </div>
           </div>
           <div className="profile-stats-row">
             <article><span className="profile-stat-icon">🔥</span><div><strong>{summary.streak}</strong><small>Day streak</small></div></article>
@@ -278,7 +281,7 @@ function EmployeeProfile({ user, token, onBack }) {
   )
 }
 
-function AdminProfile({ user, token, onBack }) {
+function AdminProfile({ user, token, onBack, onAI }) {
   const [profile, setProfile] = useState(user)
   const [loading, setLoading] = useState(true)
   const [employeeCount, setEmployeeCount] = useState(0)
@@ -313,7 +316,10 @@ function AdminProfile({ user, token, onBack }) {
               <h1>{profile.name}</h1>
               <div className="profile-status-row"><span className="profile-role-pill admin">Admin</span><span className="profile-active-status"><i /> Active</span></div>
             </div>
-            <button type="button" className="profile-back-button" onClick={onBack}>← Back to dashboard</button>
+            <div className="profile-action-buttons">
+              <button type="button" className="profile-ai-button" onClick={onAI}>✦ AI Insights</button>
+              <button type="button" className="profile-back-button" onClick={onBack}>← Back to dashboard</button>
+            </div>
           </div>
           <div className="profile-stats-row admin-profile-stats">
             <article><span className="profile-stat-icon">👥</span><div><strong>{employeeCount}</strong><small>Employees</small></div></article>
@@ -869,8 +875,8 @@ function App() {
         )
         : profileOpen
         ? session.user.role === 'admin'
-          ? <AdminProfile user={session.user} token={session.token} onBack={() => setProfileOpen(false)} />
-          : <EmployeeProfile user={session.user} token={session.token} onBack={() => setProfileOpen(false)} />
+          ? <AdminProfile user={session.user} token={session.token} onBack={() => setProfileOpen(false)} onAI={() => { setProfileOpen(false); setAIOpen(true) }} />
+          : <EmployeeProfile user={session.user} token={session.token} onBack={() => setProfileOpen(false)} onAI={() => { setProfileOpen(false); setAIOpen(true) }} />
         : session.user.role === 'admin'
         ? <AdminView token={session.token} />
         : <EmployeeView notify={setToast} user={session.user} token={session.token} />}

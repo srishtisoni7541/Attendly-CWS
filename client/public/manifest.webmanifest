@@ -3,6 +3,8 @@
   "short_name": "Attendly",
   "description": "Automatic employee attendance with office geofencing",
   "start_url": "/",
+  "scope": "/",
+  "id": "/",
   "display": "standalone",
   "background_color": "#f7f9fc",
   "theme_color": "#64bea5",

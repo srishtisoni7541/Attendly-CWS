@@ -3,6 +3,21 @@ import './App.css'
 
 const API_URL = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '')
 
+async function fetchWithRetry(url, options = {}, attempts = 2) {
+  let lastError
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      return await fetch(url, options)
+    } catch (error) {
+      lastError = error
+      if (attempt + 1 < attempts) {
+        await new Promise((resolve) => setTimeout(resolve, 800))
+      }
+    }
+  }
+  throw lastError
+}
+
 function Login({ onLogin }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -14,7 +29,7 @@ function Login({ onLogin }) {
     setError('')
     setLoading(true)
     try {
-      const response = await fetch(`${API_URL}/api/auth/login`, {
+      const response = await fetchWithRetry(`${API_URL}/api/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username: username.trim(), password }),

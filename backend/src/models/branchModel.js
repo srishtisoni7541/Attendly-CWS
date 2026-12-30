@@ -7,6 +7,4 @@ const branchSchema = new mongoose.Schema({
   isActive: { type: Boolean, default: true },
 }, { timestamps: true })
 
-branchSchema.index({ name: 1 }, { unique: true, collation: { locale: 'en', strength: 2 } })
-
 export const Branch = mongoose.model('Branch', branchSchema)

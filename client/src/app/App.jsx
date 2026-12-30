@@ -982,8 +982,13 @@ function RequestView({ token, role }) {
   async function submitDecision(event) {
     event.preventDefault()
     setMessage('')
+    const requestId = decisionDialog?.id || decisionDialog?._id
+    if (!requestId) {
+      setMessage('Could not identify this request. Reload and try again.')
+      return
+    }
     try {
-      const response = await fetch(`${API_URL}/api/attendance-requests/${decisionDialog.id}/decision`, {
+      const response = await fetch(`${API_URL}/api/attendance-requests/${requestId}/decision`, {
         method: 'PATCH',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },

@@ -65,6 +65,13 @@ export function createApp() {
       database: connected ? 'connected' : 'disconnected',
     })
   })
+  app.get('/', (_request, response) => {
+    response.json({
+      service: 'Attendly API',
+      status: 'running',
+      health: '/api/health',
+    })
+  })
   app.use('/api/auth', authRoutes)
   app.use('/api', attendanceRoutes)
   app.use('/api/ai', aiRoutes)

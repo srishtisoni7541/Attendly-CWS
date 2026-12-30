@@ -95,7 +95,12 @@ export const attendanceController = {
         toDate,
         reason,
       })
-      response.status(201).json({ request: attendanceRequest })
+      response.status(201).json({
+        request: {
+          id: attendanceRequest._id.toString(),
+          ...attendanceRequest.toObject(),
+        },
+      })
     } catch (error) {
       next(error)
     }
@@ -107,7 +112,12 @@ export const attendanceController = {
         ? { username: request.user.username }
         : {}
       const requests = await AttendanceRequest.find(query).sort({ createdAt: -1 })
-      response.json({ requests })
+      response.json({
+        requests: requests.map((item) => ({
+          id: item._id.toString(),
+          ...item.toObject(),
+        })),
+      })
     } catch (error) {
       next(error)
     }
@@ -175,7 +185,12 @@ export const attendanceController = {
           cursor.setUTCDate(cursor.getUTCDate() + 1)
         }
       }
-      response.json({ request: attendanceRequest })
+      response.json({
+        request: {
+          id: attendanceRequest._id.toString(),
+          ...attendanceRequest.toObject(),
+        },
+      })
     } catch (error) {
       next(error)
     }

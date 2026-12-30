@@ -21,6 +21,23 @@ async function fetchWithRetry(url, options = {}, attempts = 2) {
   throw lastError
 }
 
+function Dialog({ open, title, description, children, onClose, size = 'normal' }) {
+  if (!open) return null
+  return (
+    <div className="dialog-backdrop" role="presentation" onMouseDown={(event) => {
+      if (event.target === event.currentTarget) onClose()
+    }}>
+      <section className={`dialog-card ${size === 'large' ? 'dialog-large' : ''}`} role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+        <div className="dialog-heading">
+          <div><h2 id="dialog-title">{title}</h2>{description && <p>{description}</p>}</div>
+          <button type="button" className="dialog-close" onClick={onClose} aria-label="Close dialog">×</button>
+        </div>
+        {children}
+      </section>
+    </div>
+  )
+}
+
 function FloatingVoiceAssistant({ token }) {
   const [listening, setListening] = useState(false)
   const [transcript, setTranscript] = useState('')
@@ -465,7 +482,7 @@ function Clock() {
   )
 }
 
-function Topbar({ user, onLogout, onInstall, onProfile, profileOpen, onAI, aiOpen, onDashboard, dashboardOpen, standalone }) {
+function Topbar({ user, onLogout, onInstall, onProfile, profileOpen, onAI, aiOpen, onDashboard, onBranches, branchesOpen, dashboardOpen, standalone }) {
   return (
     <nav className="topbar px-4 sm:px-10">
       <div className="brand">
@@ -476,6 +493,11 @@ function Topbar({ user, onLogout, onInstall, onProfile, profileOpen, onAI, aiOpe
         <button type="button" className={dashboardOpen ? 'active' : ''} onClick={onDashboard}>
           <span>⌂</span> Dashboard
         </button>
+        {user.role === 'admin' && (
+          <button type="button" className={branchesOpen ? 'active' : ''} onClick={onBranches}>
+            <span>▦</span> Branches
+          </button>
+        )}
         <button type="button" className={aiOpen ? 'active' : ''} onClick={onAI}>
           <span>✦</span> AI
         </button>
@@ -899,6 +921,90 @@ function EmployeeView({ notify, user, token }) {
   )
 }
 
+function BranchView({ token }) {
+  const [branches, setBranches] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [name, setName] = useState('')
+  const [code, setCode] = useState('')
+  const [address, setAddress] = useState('')
+  const [message, setMessage] = useState('')
+
+  const loadBranches = useCallback(async () => {
+    setLoading(true)
+    try {
+      const response = await fetch(`${API_URL}/api/auth/branches`, {
+        credentials: 'include',
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (!response.ok) throw new Error('Could not load branches.')
+      setBranches((await response.json()).branches)
+    } catch (error) {
+      setMessage(error.message)
+    } finally {
+      setLoading(false)
+    }
+  }, [token])
+
+  useEffect(() => {
+    const timer = window.setTimeout(loadBranches, 0)
+    return () => window.clearTimeout(timer)
+  }, [loadBranches])
+
+  async function submitBranch(event) {
+    event.preventDefault()
+    setMessage('')
+    try {
+      const response = await fetch(`${API_URL}/api/auth/branches`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ name: name.trim(), code: code.trim(), address: address.trim() }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error)
+      setName('')
+      setCode('')
+      setAddress('')
+      setDialogOpen(false)
+      setMessage(`${data.branch.name} branch created successfully.`)
+      await loadBranches()
+    } catch (error) {
+      setMessage(error.message)
+    }
+  }
+
+  return (
+    <main className="admin-layout">
+      <header className="admin-header">
+        <div><p className="eyebrow">Organization structure</p><h1>Branches</h1></div>
+        <button type="button" className="refresh-button" onClick={() => setDialogOpen(true)}>+ Create branch</button>
+      </header>
+      {message && <div className="employee-message">{message}</div>}
+      <section className="table-card">
+        <div className="table-heading"><div><h2>Active branches</h2><p>{branches.length} branches</p></div></div>
+        {loading ? <div className="empty-state">Loading branches...</div> : branches.length === 0 ? (
+          <div className="empty-state"><strong>No branches yet</strong><p>Create the first branch to assign employees.</p></div>
+        ) : (
+          <div className="table-wrap"><table><thead><tr><th>Branch</th><th>Code</th><th>Address</th></tr></thead><tbody>
+            {branches.map((branch) => (
+              <tr key={branch.id}><td><strong>{branch.name}</strong></td><td><span className="present-pill">{branch.code}</span></td><td>{branch.address || '—'}</td></tr>
+            ))}
+          </tbody></table></div>
+        )}
+      </section>
+      <Dialog open={dialogOpen} title="Create branch" description="Add a branch before assigning or transferring employees." onClose={() => setDialogOpen(false)}>
+        <form className="dialog-form" onSubmit={submitBranch}>
+          <label>Branch name<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Example: Ashoka Garden" /></label>
+          <label>Branch code<input value={code} onChange={(event) => setCode(event.target.value.toUpperCase())} placeholder="Example: ASH" /></label>
+          <label>Address<textarea value={address} onChange={(event) => setAddress(event.target.value)} placeholder="Branch address" /></label>
+          <div className="dialog-actions"><button type="button" className="dialog-secondary" onClick={() => setDialogOpen(false)}>Cancel</button><button type="submit" className="dialog-primary">Create branch</button></div>
+        </form>
+      </Dialog>
+    </main>
+  )
+}
+
 function AdminView({ token }) {
   const [records, setRecords] = useState([])
   const [breakRecords, setBreakRecords] = useState([])
@@ -916,6 +1022,15 @@ function AdminView({ token }) {
   const [employeePassword, setEmployeePassword] = useState('')
   const [employeeBranch, setEmployeeBranch] = useState('')
   const [selectedEmployeeHistory, setSelectedEmployeeHistory] = useState(null)
+  const [employeeDialog, setEmployeeDialog] = useState(null)
+  const [editEmployeeName, setEditEmployeeName] = useState('')
+  const [editEmployeeUsername, setEditEmployeeUsername] = useState('')
+  const [editEmployeePassword, setEditEmployeePassword] = useState('')
+  const [editEmployeeBranch, setEditEmployeeBranch] = useState('')
+  const [transferDialog, setTransferDialog] = useState(null)
+  const [transferBranch, setTransferBranch] = useState('')
+  const [transferEffectiveFrom, setTransferEffectiveFrom] = useState(() => new Date().toISOString().slice(0, 10))
+  const [transferReason, setTransferReason] = useState('')
   const [employeeMessage, setEmployeeMessage] = useState('')
   const [creatingEmployee, setCreatingEmployee] = useState(false)
   const [exceptionName, setExceptionName] = useState('')
@@ -1008,32 +1123,69 @@ function AdminView({ token }) {
   }
 
   async function transferEmployeeBranch(employeeId, branch) {
-    const availableBranches = branches.map((item) => item.name).join(', ')
-    const nextBranch = window.prompt(
-      `Enter branch name${availableBranches ? ` (${availableBranches})` : ' (create a branch first)'}:`,
-      branch || '',
-    )
-    if (!nextBranch?.trim()) return
-    const effectiveFrom = window.prompt('Enter effective date (YYYY-MM-DD):', new Date().toISOString().slice(0, 10))
-    if (!effectiveFrom) return
-    const reason = window.prompt('Reason / transfer note:', '')?.trim() || ''
+    setTransferDialog(employeeId)
+    setTransferBranch(branch || '')
+    setTransferEffectiveFrom(new Date().toISOString().slice(0, 10))
+    setTransferReason('')
+  }
+
+  async function submitBranchTransfer(event) {
+    event.preventDefault()
+    if (!transferBranch || !transferEffectiveFrom) return
     try {
-      const response = await fetch(`${API_URL}/api/auth/employees/${employeeId}/branch`, {
+      const response = await fetch(`${API_URL}/api/auth/employees/${transferDialog}/branch`, {
         method: 'PATCH',
         credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ branch: nextBranch.trim(), effectiveFrom, reason }),
+        body: JSON.stringify({ branch: transferBranch, effectiveFrom: transferEffectiveFrom, reason: transferReason.trim() }),
       })
       const data = await response.json()
       if (!response.ok) throw new Error(data.error)
-      setEmployeeMessage(`Branch changed to ${nextBranch.trim()}, effective ${effectiveFrom}.`)
+      setEmployeeMessage(`Branch changed to ${transferBranch}, effective ${transferEffectiveFrom}.`)
+      setTransferDialog(null)
       await loadEmployees()
       await loadRecords()
     } catch (sectionError) {
       setEmployeeMessage(sectionError.message || 'Could not transfer employee.')
+    }
+  }
+
+  function openEmployeeDetails(employee) {
+    setEmployeeDialog(employee)
+    setEditEmployeeName(employee.name)
+    setEditEmployeeUsername(employee.username)
+    setEditEmployeePassword('')
+    setEditEmployeeBranch(employee.branch || '')
+  }
+
+  async function saveEmployeeDetails(event) {
+    event.preventDefault()
+    try {
+      const response = await fetch(`${API_URL}/api/auth/employees/${employeeDialog.id}`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          name: editEmployeeName.trim(),
+          username: editEmployeeUsername.trim(),
+          password: editEmployeePassword,
+          branch: editEmployeeBranch,
+        }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error)
+      setEmployeeMessage(`${data.employee.name} details updated.`)
+      setEmployeeDialog(null)
+      await loadEmployees()
+      await loadRecords()
+    } catch (editError) {
+      setEmployeeMessage(editError.message || 'Could not update employee.')
     }
   }
 
@@ -1283,7 +1435,7 @@ function AdminView({ token }) {
           ) : (
             <div className="table-wrap"><table><thead><tr><th>Employee</th><th>Username</th><th>Branch</th><th>Role</th></tr></thead><tbody>
               {employees.map((employee) => (
-                <tr key={employee.id}><td><button type="button" className="employee-history-button" onClick={() => setSelectedEmployeeHistory(employee)}><div className="employee-name"><span>{employee.name.charAt(0).toUpperCase()}</span><strong>{employee.name}</strong></div></button></td><td>{employee.username}</td><td>{employee.branch ? <><strong>{employee.branch}</strong><button type="button" className="table-text-button" onClick={() => transferEmployeeBranch(employee.id, employee.branch)}>Transfer</button></> : <button type="button" className="table-text-button" onClick={() => transferEmployeeBranch(employee.id, '')}>Assign branch</button>}</td><td><span className="present-pill">Employee</span></td></tr>
+                <tr key={employee.id}><td><button type="button" className="employee-history-button" onClick={() => openEmployeeDetails(employee)}><div className="employee-name"><span>{employee.name.charAt(0).toUpperCase()}</span><strong>{employee.name}</strong></div></button></td><td>{employee.username}</td><td>{employee.branch ? <><strong>{employee.branch}</strong><button type="button" className="table-text-button" onClick={() => transferEmployeeBranch(employee.id, employee.branch)}>Transfer</button></> : <button type="button" className="table-text-button" onClick={() => transferEmployeeBranch(employee.id, '')}>Assign branch</button>}</td><td><span className="present-pill">Employee</span></td></tr>
               ))}
             </tbody></table></div>
           )}
@@ -1316,6 +1468,44 @@ function AdminView({ token }) {
       )}
       </>
       )}
+      <Dialog open={Boolean(transferDialog)} title="Transfer employee" description="Transfer will affect attendance records from the effective date." onClose={() => setTransferDialog(null)}>
+        <form className="dialog-form" onSubmit={submitBranchTransfer}>
+          <label>New branch
+            <select value={transferBranch} onChange={(event) => setTransferBranch(event.target.value)}>
+              <option value="">Select branch</option>
+              {branches.map((branch) => <option key={branch.id} value={branch.name}>{branch.name} ({branch.code})</option>)}
+            </select>
+          </label>
+          <label>Effective from<input type="date" value={transferEffectiveFrom} onChange={(event) => setTransferEffectiveFrom(event.target.value)} /></label>
+          <label>Transfer reason<textarea value={transferReason} onChange={(event) => setTransferReason(event.target.value)} placeholder="Example: shifted to Ashoka Garden" /></label>
+          <div className="dialog-actions"><button type="button" className="dialog-secondary" onClick={() => setTransferDialog(null)}>Cancel</button><button type="submit" className="dialog-primary">Confirm transfer</button></div>
+        </form>
+      </Dialog>
+      <Dialog open={Boolean(employeeDialog)} title={employeeDialog?.name || 'Employee details'} description="Edit account details and branch assignment." onClose={() => setEmployeeDialog(null)} size="large">
+        {employeeDialog && (
+          <form className="dialog-form employee-details-form" onSubmit={saveEmployeeDetails}>
+            <label>Full name<input value={editEmployeeName} onChange={(event) => setEditEmployeeName(event.target.value)} /></label>
+            <label>Username<input value={editEmployeeUsername} onChange={(event) => setEditEmployeeUsername(event.target.value)} /></label>
+            <label>New password <small>(leave blank to keep current password)</small><input type="password" value={editEmployeePassword} onChange={(event) => setEditEmployeePassword(event.target.value)} placeholder="Minimum 6 characters" /></label>
+            <label>Branch
+              <select value={editEmployeeBranch} onChange={(event) => setEditEmployeeBranch(event.target.value)}>
+                <option value="">Unassigned</option>
+                {branches.map((branch) => <option key={branch.id} value={branch.name}>{branch.name} ({branch.code})</option>)}
+              </select>
+            </label>
+            <div className="employee-modal-history">
+              <h3>Branch history</h3>
+              {employeeDialog.branchHistory?.length ? [...employeeDialog.branchHistory].reverse().map((item, index) => (
+                <article key={`${item.effectiveFrom}-${index}`}>
+                  <strong>{item.previousBranch ? `${item.previousBranch} → ${item.branch}` : `Assigned to ${item.branch}`}</strong>
+                  <p>Effective: {item.effectiveFrom}{item.reason ? ` · ${item.reason}` : ''}</p>
+                </article>
+              )) : <p>No branch changes recorded.</p>}
+            </div>
+            <div className="dialog-actions"><button type="button" className="dialog-secondary" onClick={() => setEmployeeDialog(null)}>Cancel</button><button type="submit" className="dialog-primary">Save changes</button></div>
+          </form>
+        )}
+      </Dialog>
       {activePanel === 'attendance' && (
       <section className="table-card">
         <div className="table-heading"><div><h2>Today&apos;s attendance</h2><p>{todayRecords.length} employees checked in</p></div><span className="live-pill"><i /> Live</span></div>
@@ -1343,6 +1533,7 @@ function App() {
   const { install } = useInstallPrompt()
   const [profileOpen, setProfileOpen] = useState(false)
   const [aiOpen, setAIOpen] = useState(false)
+  const [branchesOpen, setBranchesOpen] = useState(false)
   const [standalone] = useState(
     window.matchMedia('(display-mode: standalone)').matches ||
     window.navigator.standalone === true,
@@ -1392,6 +1583,7 @@ function App() {
       } else if (action.panel === 'attendance' || action.panel === 'employees') {
         setProfileOpen(false)
         setAIOpen(false)
+        setBranchesOpen(false)
       }
     }
     window.addEventListener('attendly-voice-action', handleGlobalVoiceAction)
@@ -1453,24 +1645,37 @@ function App() {
         onInstall={installApp}
         onProfile={() => {
           setAIOpen(false)
+          setBranchesOpen(false)
           setProfileOpen(true)
         }}
         profileOpen={profileOpen}
         onAI={() => {
           setProfileOpen(false)
+          setBranchesOpen(false)
           setAIOpen(true)
           window.dispatchEvent(new CustomEvent('attendly-activate-voice'))
         }}
         aiOpen={aiOpen}
         onDashboard={() => {
           setProfileOpen(false)
+          setBranchesOpen(false)
           setAIOpen(false)
         }}
-        dashboardOpen={!profileOpen && !aiOpen}
+        onBranches={() => {
+          setProfileOpen(false)
+          setAIOpen(false)
+          setBranchesOpen(true)
+        }}
+        branchesOpen={branchesOpen}
+        dashboardOpen={!profileOpen && !aiOpen && !branchesOpen}
         standalone={standalone}
       />
       <FloatingVoiceAssistant token={session.token} />
-      {aiOpen
+      {branchesOpen
+        ? session.user.role === 'admin'
+          ? <BranchView token={session.token} />
+          : null
+        : aiOpen
         ? (
           <main className={session.user.role === 'admin' ? 'admin-layout ai-page' : 'employee-layout ai-page'}>
             <AIAssistant token={session.token} />

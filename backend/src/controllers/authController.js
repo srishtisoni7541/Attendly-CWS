@@ -163,6 +163,51 @@ export const authController = {
     }
   },
 
+  async updateEmployee(request, response, next) {
+    try {
+      const employee = await User.findById(request.params.employeeId)
+      if (!employee || employee.role !== 'employee') {
+        return response.status(404).json({ error: 'Employee not found.' })
+      }
+      const name = request.body.name?.trim()
+      const username = request.body.username?.trim().toLowerCase()
+      const branch = request.body.branch?.trim()
+      if (!name || !username) {
+        return response.status(400).json({ error: 'Name and username are required.' })
+      }
+      if (branch) {
+        const branchExists = await Branch.findOne({
+          name: { $regex: `^${branch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' },
+          isActive: true,
+        })
+        if (!branchExists) return response.status(400).json({ error: 'Select an existing branch.' })
+      }
+      const duplicate = await User.findOne({ username, _id: { $ne: employee._id } })
+      if (duplicate) return response.status(409).json({ error: 'This username is already registered.' })
+      employee.name = name
+      employee.username = username
+      employee.branch = branch || ''
+      if (request.body.password) {
+        if (request.body.password.length < 6) {
+          return response.status(400).json({ error: 'Password must be at least 6 characters.' })
+        }
+        employee.passwordHash = await bcrypt.hash(request.body.password, 12)
+      }
+      await employee.save()
+      response.json({
+        employee: {
+          id: employee._id.toString(),
+          name: employee.name,
+          username: employee.username,
+          branch: employee.branch,
+          branchHistory: employee.branchHistory,
+        },
+      })
+    } catch (error) {
+      next(error)
+    }
+  },
+
   async me(request, response, next) {
     try {
       if (request.user.role === 'admin') {

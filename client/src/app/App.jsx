@@ -123,11 +123,35 @@ function FloatingVoiceAssistant({ token }) {
     }
     setTranscript('')
     setAnswer('')
-    try {
-      recognitionRef.current?.start()
-    } catch {
-      setAnswer('Could not start the microphone. Check browser permission.')
+    if (!navigator.mediaDevices?.getUserMedia) {
+      try {
+        recognitionRef.current?.start()
+      } catch {
+        setAnswer('Could not start the microphone. Check browser permission.')
+      }
+      return
     }
+
+    navigator.mediaDevices.getUserMedia({ audio: true })
+      .then((stream) => {
+        stream.getTracks().forEach((track) => track.stop())
+        try {
+          recognitionRef.current?.start()
+        } catch {
+          setAnswer('Microphone is already active. Tap the mic again.')
+        }
+      })
+      .catch((error) => {
+        if (error.name === 'NotAllowedError' || error.name === 'PermissionDeniedError') {
+          setAnswer('Microphone permission denied. Allow microphone access in browser settings, then reload the page.')
+        } else if (error.name === 'NotFoundError') {
+          setAnswer('No microphone was found. Connect or enable a microphone.')
+        } else if (error.name === 'NotReadableError') {
+          setAnswer('Microphone is busy or unavailable in another app.')
+        } else {
+          setAnswer('Could not access the microphone. Check browser and device settings.')
+        }
+      })
   }
 
   return (

@@ -38,6 +38,14 @@ function Dialog({ open, title, description, children, onClose, size = 'normal' }
   )
 }
 
+function LoadingButton({ loading, children, loadingText = 'Please wait...', className = 'dialog-primary', ...props }) {
+  return (
+    <button type="submit" className={className} disabled={loading} {...props}>
+      {loading ? <><span className="button-spinner" />{loadingText}</> : children}
+    </button>
+  )
+}
+
 function FloatingVoiceAssistant({ token }) {
   const [listening, setListening] = useState(false)
   const [transcript, setTranscript] = useState('')
@@ -820,47 +828,63 @@ function EmployeeView({ notify, user, token }) {
     <main className="employee-layout">
       <section className="employee-card">
         <Clock />
-        <div className="live-employee-identity">
-          <div className={`live-avatar ${status}`}>
-            {profile.name.charAt(0).toUpperCase()}
-            <span className="live-presence-dot" />
-          </div>
-          <div>
-            <strong>{profile.name}</strong>
-            <span className="live-status-label">
-              <i /> {status === 'checked' ? 'Checked in live' : status === 'outside' ? 'Outside office area' : 'Location live'}
-            </span>
-          </div>
-        </div>
-        <div className={`location-visual ${status}`}>
-          <div className="radar-ring ring-one" />
-          <div className="radar-ring ring-two" />
-          <div className="location-icon">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.1 7-12A7 7 0 1 0 5 9c0 5.9 7 12 7 12Z"/><circle cx="12" cy="9" r="2.5"/></svg>
-          </div>
-        </div>
-        <h1>Mark your attendance</h1>
-        <p className="employee-subtitle">Welcome, {user.name}. Stay inside the 15 m office radius.</p>
-        <div className={`status-box ${status}`}>
-          <span className="status-dot" />
-          <div>
-            <strong>{status === 'checked' ? 'Checked in' : status === 'outside' ? 'Outside geofence' : 'Location tracking'}</strong>
-            <p>{message}</p>
-            {distance !== null && <p className="distance">{distance} m away</p>}
-          </div>
-        </div>
-        {liveLocation && (
-          <div className="live-location-card">
-            <div className="live-location-heading">
-              <span><i /> Live location</span>
-              <strong>± {Math.round(liveLocation.accuracy)} m</strong>
+        <div className="employee-card-header">
+          <div className="live-employee-identity">
+            <div className={`live-avatar ${status}`}>
+              {profile.name.charAt(0).toUpperCase()}
+              <span className="live-presence-dot" />
             </div>
-            <div className="live-coordinates">
-              <span>{liveLocation.latitude.toFixed(6)}</span>
-              <span>{liveLocation.longitude.toFixed(6)}</span>
+            <div>
+              <strong>{profile.name}</strong>
+              <span className="live-status-label">
+                <i /> {status === 'checked' ? 'Checked in live' : status === 'outside' ? 'Outside office area' : 'Location live'}
+              </span>
             </div>
           </div>
-        )}
+          <span className={`employee-status-chip ${status}`}>
+            {status === 'checked' ? 'Present' : status === 'outside' ? 'Outside geofence' : 'Tracking'}
+          </span>
+        </div>
+        <div className="employee-dashboard-grid">
+          <div className="employee-location-column">
+            <div className={`location-visual ${status}`}>
+              <div className="radar-ring ring-one" />
+              <div className="radar-ring ring-two" />
+              <div className="location-icon">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.1 7-12A7 7 0 1 0 5 9c0 5.9 7 12 7 12Z"/><circle cx="12" cy="9" r="2.5"/></svg>
+              </div>
+            </div>
+            <h1>Mark attendance</h1>
+            <p className="employee-subtitle">Stay inside the 15 m office radius.</p>
+          </div>
+          <div className="employee-status-column">
+            <div className={`status-box ${status}`}>
+              <span className="status-dot" />
+              <div>
+                <strong>{status === 'checked' ? 'Checked in' : status === 'outside' ? 'Outside geofence' : 'Location tracking'}</strong>
+                <p>{message}</p>
+                {distance !== null && <p className="distance">{distance} m away</p>}
+              </div>
+            </div>
+            {liveLocation && (
+              <div className="live-location-card">
+                <div className="live-location-heading">
+                  <span><i /> Live location</span>
+                  <strong>± {Math.round(liveLocation.accuracy)} m</strong>
+                </div>
+                <div className="live-coordinates">
+                  <span>{liveLocation.latitude.toFixed(6)}</span>
+                  <span>{liveLocation.longitude.toFixed(6)}</span>
+                </div>
+              </div>
+            )}
+            <button type="button" className="employee-request-action" onClick={() => window.dispatchEvent(new CustomEvent('attendly-open-requests'))}>
+              <span>✓</span>
+              <div><strong>Leave & Half-day</strong><small>View or submit requests</small></div>
+              <b>›</b>
+            </button>
+          </div>
+        </div>
         <div className="insight-grid">
           <div className="insight-card">
             <span className="insight-icon">🔥</span>
@@ -924,9 +948,11 @@ function EmployeeView({ notify, user, token }) {
   )
 }
 
-function RequestView({ token, role }) {
+function RequestView({ token, role, onToast }) {
   const [requests, setRequests] = useState([])
   const [loading, setLoading] = useState(true)
+  const [submittingRequest, setSubmittingRequest] = useState(false)
+  const [submittingDecision, setSubmittingDecision] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [type, setType] = useState('Leave')
   const [fromDate, setFromDate] = useState(() => new Date().toISOString().slice(0, 10))
@@ -961,6 +987,7 @@ function RequestView({ token, role }) {
   async function submitRequest(event) {
     event.preventDefault()
     setMessage('')
+    setSubmittingRequest(true)
     try {
       const response = await fetch(`${API_URL}/api/attendance-requests`, {
         method: 'POST',
@@ -973,9 +1000,13 @@ function RequestView({ token, role }) {
       setDialogOpen(false)
       setReason('')
       setMessage('Request submitted. Waiting for admin approval.')
+      onToast?.('Leave/Half-day request submitted')
       await loadRequests()
     } catch (error) {
       setMessage(error.message)
+      onToast?.(error.message)
+    } finally {
+      setSubmittingRequest(false)
     }
   }
 
@@ -985,8 +1016,10 @@ function RequestView({ token, role }) {
     const requestId = decisionDialog?.id || decisionDialog?._id
     if (!requestId) {
       setMessage('Could not identify this request. Reload and try again.')
+      onToast?.('Could not identify this request')
       return
     }
+    setSubmittingDecision(true)
     try {
       const response = await fetch(`${API_URL}/api/attendance-requests/${requestId}/decision`, {
         method: 'PATCH',
@@ -999,9 +1032,13 @@ function RequestView({ token, role }) {
       setDecisionDialog(null)
       setAdminNote('')
       setMessage(`Request ${decisionStatus.toLower()} successfully.`)
+      onToast?.(`Request ${decisionStatus.toLower()} successfully`)
       await loadRequests()
     } catch (error) {
       setMessage(error.message)
+      onToast?.(error.message)
+    } finally {
+      setSubmittingDecision(false)
     }
   }
 
@@ -1040,7 +1077,7 @@ function RequestView({ token, role }) {
           <label>{type === 'Leave' ? 'Start date' : 'Date'}<input type="date" value={fromDate} onChange={(event) => setFromDate(event.target.value)} /></label>
           {type === 'Leave' && <label>End date<input type="date" min={fromDate} value={toDate} onChange={(event) => setToDate(event.target.value)} /></label>}
           <label>Reason<textarea value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Example: medical appointment" /></label>
-          <div className="dialog-actions"><button type="button" className="dialog-secondary" onClick={() => setDialogOpen(false)}>Cancel</button><button type="submit" className="dialog-primary">Submit request</button></div>
+          <div className="dialog-actions"><button type="button" className="dialog-secondary" onClick={() => setDialogOpen(false)}>Cancel</button><LoadingButton loading={submittingRequest} loadingText="Submitting...">Submit request</LoadingButton></div>
         </form>
       </Dialog>
       <Dialog open={Boolean(decisionDialog)} title="Review request" description={decisionDialog ? `${decisionDialog.employeeName} · ${decisionDialog.type} · ${decisionDialog.reason}` : ''} onClose={() => setDecisionDialog(null)}>
@@ -1048,7 +1085,7 @@ function RequestView({ token, role }) {
           <form className="dialog-form" onSubmit={submitDecision}>
             <label>Decision<select value={decisionStatus} onChange={(event) => setDecisionStatus(event.target.value)}><option>Approved</option><option>Rejected</option></select></label>
             <label>{decisionStatus === 'Rejected' ? 'Rejection note (required)' : 'Admin note (optional)'}<textarea value={adminNote} onChange={(event) => setAdminNote(event.target.value)} placeholder={decisionStatus === 'Rejected' ? 'Reason for rejection' : 'Optional note'} /></label>
-            <div className="dialog-actions"><button type="button" className="dialog-secondary" onClick={() => setDecisionDialog(null)}>Cancel</button><button type="submit" className={decisionStatus === 'Approved' ? 'dialog-primary' : 'dialog-danger'}>{decisionStatus}</button></div>
+            <div className="dialog-actions"><button type="button" className="dialog-secondary" onClick={() => setDecisionDialog(null)}>Cancel</button><LoadingButton loading={submittingDecision} loadingText={`${decisionStatus === 'Approved' ? 'Approving' : 'Rejecting'}...`} className={decisionStatus === 'Approved' ? 'dialog-primary' : 'dialog-danger'}>{decisionStatus}</LoadingButton></div>
           </form>
         )}
       </Dialog>
@@ -1056,9 +1093,10 @@ function RequestView({ token, role }) {
   )
 }
 
-function BranchView({ token }) {
+function BranchView({ token, onToast }) {
   const [branches, setBranches] = useState([])
   const [loading, setLoading] = useState(true)
+  const [submittingBranch, setSubmittingBranch] = useState(false)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [name, setName] = useState('')
   const [code, setCode] = useState('')
@@ -1089,6 +1127,7 @@ function BranchView({ token }) {
   async function submitBranch(event) {
     event.preventDefault()
     setMessage('')
+    setSubmittingBranch(true)
     try {
       const response = await fetch(`${API_URL}/api/auth/branches`, {
         method: 'POST',
@@ -1103,9 +1142,13 @@ function BranchView({ token }) {
       setAddress('')
       setDialogOpen(false)
       setMessage(`${data.branch.name} branch created successfully.`)
+      onToast?.(`${data.branch.name} branch created`)
       await loadBranches()
     } catch (error) {
       setMessage(error.message)
+      onToast?.(error.message)
+    } finally {
+      setSubmittingBranch(false)
     }
   }
 
@@ -1133,14 +1176,14 @@ function BranchView({ token }) {
           <label>Branch name<input value={name} onChange={(event) => setName(event.target.value)} placeholder="Example: Ashoka Garden" /></label>
           <label>Branch code<input value={code} onChange={(event) => setCode(event.target.value.toUpperCase())} placeholder="Example: ASH" /></label>
           <label>Address<textarea value={address} onChange={(event) => setAddress(event.target.value)} placeholder="Branch address" /></label>
-          <div className="dialog-actions"><button type="button" className="dialog-secondary" onClick={() => setDialogOpen(false)}>Cancel</button><button type="submit" className="dialog-primary">Create branch</button></div>
+          <div className="dialog-actions"><button type="button" className="dialog-secondary" onClick={() => setDialogOpen(false)}>Cancel</button><LoadingButton loading={submittingBranch} loadingText="Creating...">Create branch</LoadingButton></div>
         </form>
       </Dialog>
     </main>
   )
 }
 
-function AdminView({ token }) {
+function AdminView({ token, onToast }) {
   const [records, setRecords] = useState([])
   const [breakRecords, setBreakRecords] = useState([])
   const [employees, setEmployees] = useState([])
@@ -1168,6 +1211,10 @@ function AdminView({ token }) {
   const [transferReason, setTransferReason] = useState('')
   const [employeeMessage, setEmployeeMessage] = useState('')
   const [creatingEmployee, setCreatingEmployee] = useState(false)
+  const [creatingBranch, setCreatingBranch] = useState(false)
+  const [savingException, setSavingException] = useState(false)
+  const [savingTransfer, setSavingTransfer] = useState(false)
+  const [savingEmployee, setSavingEmployee] = useState(false)
   const [exceptionName, setExceptionName] = useState('')
   const [exceptionDate, setExceptionDate] = useState(() => new Date().toISOString().slice(0, 10))
   const [exceptionStatus, setExceptionStatus] = useState('Half-day')
@@ -1203,6 +1250,7 @@ function AdminView({ token }) {
   async function createBranch(event) {
     event.preventDefault()
     setBranchMessage('')
+    setCreatingBranch(true)
     try {
       const response = await fetch(`${API_URL}/api/auth/branches`, {
         method: 'POST',
@@ -1224,14 +1272,19 @@ function AdminView({ token }) {
       setBranchCode('')
       setBranchAddress('')
       await loadBranches()
+      onToast?.(`${data.branch.name} branch created`)
     } catch (createError) {
       setBranchMessage(createError.message || 'Could not create branch.')
+      onToast?.(createError.message || 'Could not create branch.')
+    } finally {
+      setCreatingBranch(false)
     }
   }
 
   async function saveException(event) {
     event.preventDefault()
     setExceptionMessage('')
+    setSavingException(true)
     try {
       const response = await fetch(`${API_URL}/api/attendance/exception`, {
         method: 'POST',
@@ -1252,8 +1305,12 @@ function AdminView({ token }) {
       setExceptionMessage(`${exceptionName} attendance updated to ${exceptionStatus}. Correction was recorded.`)
       setExceptionReason('')
       await loadRecords()
+      onToast?.(`${exceptionName} attendance updated to ${exceptionStatus}`)
     } catch (saveError) {
       setExceptionMessage(saveError.message || 'Could not save attendance correction.')
+      onToast?.(saveError.message || 'Could not save attendance correction.')
+    } finally {
+      setSavingException(false)
     }
   }
 
@@ -1267,6 +1324,7 @@ function AdminView({ token }) {
   async function submitBranchTransfer(event) {
     event.preventDefault()
     if (!transferBranch || !transferEffectiveFrom) return
+    setSavingTransfer(true)
     try {
       const response = await fetch(`${API_URL}/api/auth/employees/${transferDialog}/branch`, {
         method: 'PATCH',
@@ -1283,8 +1341,12 @@ function AdminView({ token }) {
       setTransferDialog(null)
       await loadEmployees()
       await loadRecords()
+      onToast?.(`Employee transferred to ${transferBranch}`)
     } catch (sectionError) {
       setEmployeeMessage(sectionError.message || 'Could not transfer employee.')
+      onToast?.(sectionError.message || 'Could not transfer employee.')
+    } finally {
+      setSavingTransfer(false)
     }
   }
 
@@ -1298,6 +1360,7 @@ function AdminView({ token }) {
 
   async function saveEmployeeDetails(event) {
     event.preventDefault()
+    setSavingEmployee(true)
     try {
       const response = await fetch(`${API_URL}/api/auth/employees/${employeeDialog.id}`, {
         method: 'PATCH',
@@ -1319,8 +1382,12 @@ function AdminView({ token }) {
       setEmployeeDialog(null)
       await loadEmployees()
       await loadRecords()
+      onToast?.(`${data.employee.name} details updated`)
     } catch (editError) {
       setEmployeeMessage(editError.message || 'Could not update employee.')
+      onToast?.(editError.message || 'Could not update employee.')
+    } finally {
+      setSavingEmployee(false)
     }
   }
 
@@ -1351,8 +1418,10 @@ function AdminView({ token }) {
       setEmployeePassword('')
       setEmployeeBranch('')
       loadEmployees()
+      onToast?.(`${data.user.name} employee created`)
     } catch (createError) {
       setEmployeeMessage(createError.message || 'Could not create employee.')
+      onToast?.(createError.message || 'Could not create employee.')
     } finally {
       setCreatingEmployee(false)
     }
@@ -1504,7 +1573,7 @@ function AdminView({ token }) {
           </select>
           <label htmlFor="exception-reason">Reason / correction note</label>
           <input id="exception-reason" value={exceptionReason} onChange={(event) => setExceptionReason(event.target.value)} placeholder="Example: medical leave approved" />
-          <button type="submit">Save correction</button>
+          <LoadingButton loading={savingException} loadingText="Saving..." className="exception-save-button">Save correction</LoadingButton>
         </form>
         {exceptionMessage && <div className="employee-message">{exceptionMessage}</div>}
       </section>
@@ -1534,7 +1603,7 @@ function AdminView({ token }) {
           <label htmlFor="branch-address">Address</label>
           <input id="branch-address" value={branchAddress} onChange={(event) => setBranchAddress(event.target.value)} placeholder="Branch address" />
           {branchMessage && <div className="employee-message">{branchMessage}</div>}
-          <button type="submit">Create branch</button>
+          <LoadingButton loading={creatingBranch} loadingText="Creating...">Create branch</LoadingButton>
         </form>
         <form className="employee-create-card" onSubmit={createEmployee}>
           <div className="employee-create-heading"><h2>Add employee</h2><p>Create a login for a new employee</p></div>
@@ -1613,7 +1682,7 @@ function AdminView({ token }) {
           </label>
           <label>Effective from<input type="date" value={transferEffectiveFrom} onChange={(event) => setTransferEffectiveFrom(event.target.value)} /></label>
           <label>Transfer reason<textarea value={transferReason} onChange={(event) => setTransferReason(event.target.value)} placeholder="Example: shifted to Ashoka Garden" /></label>
-          <div className="dialog-actions"><button type="button" className="dialog-secondary" onClick={() => setTransferDialog(null)}>Cancel</button><button type="submit" className="dialog-primary">Confirm transfer</button></div>
+          <div className="dialog-actions"><button type="button" className="dialog-secondary" onClick={() => setTransferDialog(null)}>Cancel</button><LoadingButton loading={savingTransfer} loadingText="Transferring...">Confirm transfer</LoadingButton></div>
         </form>
       </Dialog>
       <Dialog open={Boolean(employeeDialog)} title={employeeDialog?.name || 'Employee details'} description="Edit account details and branch assignment." onClose={() => setEmployeeDialog(null)} size="large">
@@ -1637,7 +1706,7 @@ function AdminView({ token }) {
                 </article>
               )) : <p>No branch changes recorded.</p>}
             </div>
-            <div className="dialog-actions"><button type="button" className="dialog-secondary" onClick={() => setEmployeeDialog(null)}>Cancel</button><button type="submit" className="dialog-primary">Save changes</button></div>
+            <div className="dialog-actions"><button type="button" className="dialog-secondary" onClick={() => setEmployeeDialog(null)}>Cancel</button><LoadingButton loading={savingEmployee} loadingText="Saving...">Save changes</LoadingButton></div>
           </form>
         )}
       </Dialog>
@@ -1725,6 +1794,17 @@ function App() {
     }
     window.addEventListener('attendly-voice-action', handleGlobalVoiceAction)
     return () => window.removeEventListener('attendly-voice-action', handleGlobalVoiceAction)
+  }, [])
+
+  useEffect(() => {
+    function openRequests() {
+      setProfileOpen(false)
+      setAIOpen(false)
+      setBranchesOpen(false)
+      setRequestsOpen(true)
+    }
+    window.addEventListener('attendly-open-requests', openRequests)
+    return () => window.removeEventListener('attendly-open-requests', openRequests)
   }, [])
 
   useEffect(() => {
@@ -1820,10 +1900,10 @@ function App() {
       />
       <FloatingVoiceAssistant token={session.token} />
       {requestsOpen
-        ? <RequestView token={session.token} role={session.user.role} />
+        ? <RequestView token={session.token} role={session.user.role} onToast={setToast} />
         : branchesOpen
         ? session.user.role === 'admin'
-          ? <BranchView token={session.token} />
+          ? <BranchView token={session.token} onToast={setToast} />
           : null
         : aiOpen
         ? (
@@ -1836,7 +1916,7 @@ function App() {
           ? <AdminProfile user={session.user} token={session.token} onBack={() => setProfileOpen(false)} onAI={() => { setProfileOpen(false); setAIOpen(true) }} />
           : <EmployeeProfile user={session.user} token={session.token} onBack={() => setProfileOpen(false)} onAI={() => { setProfileOpen(false); setAIOpen(true) }} />
         : session.user.role === 'admin'
-        ? <AdminView token={session.token} />
+        ? <AdminView token={session.token} onToast={setToast} />
         : <EmployeeView notify={setToast} user={session.user} token={session.token} />}
       {toast && <div className="toast">{toast}</div>}
       {updateAvailable && (

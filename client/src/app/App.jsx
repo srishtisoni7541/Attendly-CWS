@@ -26,6 +26,9 @@ function FloatingVoiceAssistant({ token }) {
   const [transcript, setTranscript] = useState('')
   const [answer, setAnswer] = useState('')
   const recognitionRef = useRef(null)
+  const shouldListenRef = useRef(false)
+  const wakeModeRef = useRef(false)
+  const wakeActiveRef = useRef(false)
 
   const sendCommand = useCallback(async (command) => {
     setTranscript(command)
@@ -61,10 +64,21 @@ function FloatingVoiceAssistant({ token }) {
 
     const recognition = new Recognition()
     recognition.lang = 'en-US'
-    recognition.continuous = false
+    recognition.continuous = true
     recognition.interimResults = true
     recognition.onstart = () => setListening(true)
-    recognition.onend = () => setListening(false)
+    recognition.onend = () => {
+      setListening(false)
+      if (shouldListenRef.current) {
+        window.setTimeout(() => {
+          try {
+            recognition.start()
+          } catch {
+            // Recognition may already be restarting.
+          }
+        }, 250)
+      }
+    }
     recognition.onerror = (event) => {
       setListening(false)
       if (event.error === 'not-allowed') {
@@ -87,12 +101,37 @@ function FloatingVoiceAssistant({ token }) {
       }
       setTranscript(currentTranscript.trim())
       if (finalTranscript.trim()) {
-        void sendCommand(finalTranscript.trim())
+        const spoken = finalTranscript.trim()
+        const normalized = spoken.toLowerCase().replace(/[?.!]/g, '').replace(/\s+/g, ' ').trim()
+
+        if (wakeModeRef.current) {
+          const wakeMatch = normalized.match(/^(?:hey|hi|hello)\s+(?:attendly|attend lee|attendli)\b\s*(.*)$/)
+          if (!wakeMatch) {
+            if (!wakeActiveRef.current) return
+            void sendCommand(spoken)
+            return
+          }
+
+          wakeActiveRef.current = true
+          const command = wakeMatch[1].trim()
+          setAnswer("Yes, I'm listening.")
+          if ('speechSynthesis' in window) {
+            window.speechSynthesis.cancel()
+            window.speechSynthesis.speak(new SpeechSynthesisUtterance("Yes, I'm listening"))
+          }
+          if (command) void sendCommand(command)
+          return
+        }
+
+        void sendCommand(spoken)
       }
     }
     recognitionRef.current = recognition
 
     function startRecognition() {
+      shouldListenRef.current = true
+      wakeModeRef.current = true
+      wakeActiveRef.current = false
       if (recognitionRef.current?.abort) recognitionRef.current.abort()
       try {
         recognitionRef.current?.start()
@@ -118,11 +157,17 @@ function FloatingVoiceAssistant({ token }) {
       return
     }
     if (listening) {
+      shouldListenRef.current = false
+      wakeModeRef.current = false
+      wakeActiveRef.current = false
       recognitionRef.current?.stop()
       return
     }
     setTranscript('')
     setAnswer('')
+    shouldListenRef.current = true
+    wakeModeRef.current = true
+    wakeActiveRef.current = false
     if (!navigator.mediaDevices?.getUserMedia) {
       try {
         recognitionRef.current?.start()
@@ -167,7 +212,7 @@ function FloatingVoiceAssistant({ token }) {
         className={`floating-voice-button ${listening ? 'listening' : ''}`}
         onClick={toggleListening}
         aria-label={listening ? 'Stop voice assistant' : 'Start voice assistant'}
-        title="Voice assistant"
+        title="Wake word: Hey Attendly"
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Z" />
@@ -958,6 +1003,13 @@ function AdminView({ token }) {
       if (action?.type === 'employeeCreated') {
         setEmployeeMessage(`${action.employee.name} was created successfully.`)
         loadEmployees()
+      }
+      if (action?.type === 'employeeCreateForm') {
+        setActivePanel('employees')
+        setEmployeeName(action.name || '')
+        setEmployeeUsername(action.username || '')
+        setEmployeePassword(action.password || '')
+        setEmployeeMessage('Voice details filled. Review and click Create employee.')
       }
     }
     window.addEventListener('attendly-voice-action', handleVoiceAction)

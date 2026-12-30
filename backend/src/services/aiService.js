@@ -109,19 +109,19 @@ export const aiService = {
     if (role === 'admin') {
       const today = new Date().toISOString().slice(0, 10)
 
-      if (/^(open|show|go to) (the )?(attendance|dashboard)/.test(normalized)) {
+      if (/^(open|show|go to|dikhao|dikhaiye|chalo|jao) .*(attendance|dashboard)|^(attendance|dashboard).*(open|show|dikhao|chalo)/.test(normalized)) {
         return {
           answer: 'Opening the attendance dashboard.',
           action: { type: 'navigate', panel: 'attendance' },
         }
       }
-      if (/^(open|show|go to) (the )?(employee|employees|employee management|employee accounts)/.test(normalized)) {
+      if (/employee.*(list|management|accounts|page|dikhao|dikhana|show|open|jao|chalo|karo)|(?:employee list|employees|karmchari).*(dikhao|dikhana|show|open|jao|chalo|karo)/.test(normalized)) {
         return {
           answer: 'Opening employee management.',
           action: { type: 'navigate', panel: 'employees' },
         }
       }
-      if (/^(open|show|go to) (the )?(ai|ai insights|insights)/.test(normalized)) {
+      if (/^(open|show|go to|dikhao|dikhaiye|chalo|jao) .*(ai|insights)|.*(ai|insights).*(dikhao|dikhaiye|open|show|chalo)/.test(normalized)) {
         return {
           answer: 'Opening AI insights.',
           action: { type: 'navigate', panel: 'ai' },
@@ -133,7 +133,7 @@ export const aiService = {
           action: { type: 'exportAttendance' },
         }
       }
-      if (/today.*attendance|attendance.*today|present.*today|who.*checked.*in/.test(normalized)) {
+      if (/today.*attendance|attendance.*today|present.*today|who.*checked.*in|aaj.*(attendance|present|update|status)|(?:update|status).*(aaj|today)/.test(normalized)) {
         const records = await Attendance.find({ date: today }).sort({ checkInAt: 1 })
         const employees = await User.find({ role: 'employee' }).select('name').lean()
         const names = records.map((record) => record.employeeName)
@@ -146,7 +146,7 @@ export const aiService = {
           : `No employee has checked in today. ${absent.length ? `Absent: ${absent.join(', ')}.` : ''}`
         return { answer, action: { type: 'navigate', panel: 'attendance' } }
       }
-      if (/total employees|how many employees|list employees|show all employees/.test(normalized)) {
+      if (/total employees|how many employees|list employees|show all employees|employee.*(list|sari|sab|dikhao|dikhana)|(?:karmchari|employees).*(list|sari|sab|dikhao|dikhana)/.test(normalized)) {
         const employees = await User.find({ role: 'employee' })
           .select('name username')
           .sort({ name: 1 })
@@ -158,8 +158,8 @@ export const aiService = {
           action: { type: 'navigate', panel: 'employees' },
         }
       }
-      const searchMatch = question.match(/^(?:search|find|show|look up)\s+(?:for\s+)?(?:the\s+)?(?:employee\s+)?(.+?)(?:'s account)?$/i)
-      if (/^(search|find|show|look up) /.test(normalized) && searchMatch) {
+      const searchMatch = question.match(/^(?:search|find|show|look up|dhundho|dhoondo|dhoond|dikhao)\s+(?:for\s+)?(?:the\s+)?(?:employee\s+)?(.+?)(?:'s account|employee|ka account|ko)?$/i)
+      if (/^(search|find|show|look up|dhundho|dhoondo|dhoond|dikhao)\b/.test(normalized) && searchMatch) {
         const searchName = searchMatch[1].trim()
         const escaped = searchName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
         const employee = await User.findOne({
@@ -179,29 +179,47 @@ export const aiService = {
           action: { type: 'navigate', panel: 'employees' },
         }
       }
-      if (/^(create|add)\s+(?:an?\s+)?(?:new\s+)?employee\b/i.test(question)) {
-        const usernameMatch = question.match(/(?:username|user name|email)\s+(?:is\s+)?([a-z0-9._@-]+)/i)
-        const passwordMatch = question.match(/(?:password|pwd)\s+(?:is\s+)?([^\s,.]+)/i)
-        const nameMatch = question.match(/(?:^.*?\bemployee\b)\s+(.+?)(?:\s+(?:username|user name|email|password)\b|$)/i)
-        const employeeName = nameMatch?.[1]?.replace(/\s+(?:named|called)\s+/i, ' ').trim()
-        const missing = []
-        if (!employeeName) missing.push('name')
-        if (!usernameMatch) missing.push('username')
-        if (!passwordMatch) missing.push('password')
-        if (missing.length) {
+      if (/^(create|add|banao|banawo|naya employee|new employee)|(?:employee|karmchari).*(banao|banawo|banaiye|create|add|karo)\b/i.test(question)) {
+        const usernameMatch = question.match(/(?:username|user name|email|mail)\s*(?:is|hai|:|-)?\s*([a-z0-9._@-]+)/i)
+        const passwordMatch = question.match(/(?:password|pass|pwd)\s*(?:is|hai|:|-)?\s*([^\s,.]+)/i)
+        const nameMatch = question.match(/(?:name|naam)\s*(?:is|hai|:|-)?\s*(.+?)(?=\s+(?:email|mail|username|user name|password|pass|pwd)\b|$)/i)
+        let employeeName = nameMatch?.[1]?.replace(/\b(?:named|called)\b/gi, '').trim()
+
+        if (!employeeName) {
+          let remainder = question
+            .replace(/^(?:create|add|banao|banawo|naya|new)\s*/i, '')
+            .replace(/^(?:employee|karmchari)\s*(?:create|banao|banawo|banaiye|karo|add|naya)?\s*/i, '')
+            .replace(/^(?:ko|ka|ki)\s*/i, '')
+          const restName = remainder.match(/^(.+?)(?=\s+(?:email|mail|username|user name|password|pass|pwd)\b|$)/i)
+          employeeName = restName?.[1]
+            ?.replace(/^(?:name|naam)\s*(?:is|hai|:|-)?\s*/i, '')
+            .replace(/\s+(?:ka|ki|ko)?\s*(?:email|mail|username|password|pass)\b.*$/i, '')
+            .replace(/[,.]$/, '')
+            .trim()
+        }
+
+        const username = usernameMatch?.[1]?.trim().toLowerCase() || ''
+        const password = passwordMatch?.[1]?.trim() || ''
+
+        if (!employeeName || !username || !password) {
           return {
-            answer: `Please provide the employee ${missing.join(', ')}. Example: create employee Rahul Sharma, username rahul, password Rahul123.`,
+            answer: `Employee creation page khol raha hoon. ${!employeeName ? 'Name, ' : ''}${!username ? 'email/username, ' : ''}${!password ? 'password ' : ''}bolkar values fill kar sakte ho.`,
+            action: {
+              type: 'employeeCreateForm',
+              name: employeeName || '',
+              username,
+              password,
+            },
           }
         }
-        if (passwordMatch[1].length < 6) {
+        if (password.length < 6) {
           return { answer: 'The employee password must be at least 6 characters.' }
         }
-        const username = usernameMatch[1].trim().toLowerCase()
         const existing = await User.findOne({ username })
         if (existing) {
           return { answer: `An employee account with username ${username} already exists.` }
         }
-        const passwordHash = await bcrypt.hash(passwordMatch[1], 12)
+        const passwordHash = await bcrypt.hash(password, 12)
         const employee = await User.create({
           name: employeeName,
           username,

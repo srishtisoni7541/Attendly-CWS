@@ -5,7 +5,6 @@ export function useInstallPrompt() {
 
   useEffect(() => {
     const handleBeforeInstall = (event) => {
-      event.preventDefault()
       setPromptEvent(event)
     }
 

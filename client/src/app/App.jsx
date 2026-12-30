@@ -827,7 +827,13 @@ function EmployeeView({ notify, user, token }) {
   return (
     <main className="employee-layout">
       <section className="employee-card">
-        <Clock />
+        <div className="employee-page-header">
+          <div>
+            <p className="eyebrow">Attendance workspace</p>
+            <h1>Good morning, {profile.name}</h1>
+          </div>
+          <Clock />
+        </div>
         <div className="employee-card-header">
           <div className="live-employee-identity">
             <div className={`live-avatar ${status}`}>

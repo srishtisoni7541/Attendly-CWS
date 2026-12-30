@@ -84,6 +84,8 @@ function AIAssistant({ token, compact = false }) {
   const [answer, setAnswer] = useState('')
   const [loading, setLoading] = useState(true)
   const [chatLoading, setChatLoading] = useState(false)
+  const [isListening, setIsListening] = useState(false)
+  const recognitionRef = useRef(null)
 
   useEffect(() => {
     async function loadInsights() {
@@ -100,9 +102,9 @@ function AIAssistant({ token, compact = false }) {
     loadInsights()
   }, [token])
 
-  async function askAI(event) {
-    event.preventDefault()
-    if (!message.trim()) return
+  const askAI = useCallback(async (command) => {
+    const spokenMessage = typeof command === 'string' ? command : message
+    if (!spokenMessage.trim()) return
     setChatLoading(true)
     setAnswer('')
     try {
@@ -113,14 +115,66 @@ function AIAssistant({ token, compact = false }) {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ message }),
+        body: JSON.stringify({ message: spokenMessage }),
       })
       const data = await response.json()
-      setAnswer(response.ok ? data.answer : data.error)
+      const assistantAnswer = response.ok ? data.answer : data.error
+      setAnswer(assistantAnswer)
+      if (response.ok && data.action) {
+        window.dispatchEvent(new CustomEvent('attendly-voice-action', { detail: data.action }))
+      }
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window && assistantAnswer) {
+        window.speechSynthesis.cancel()
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(assistantAnswer))
+      }
     } catch {
       setAnswer('AI assistant could not reach the server.')
     } finally {
       setChatLoading(false)
+    }
+  }, [message, token])
+
+  useEffect(() => {
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
+    if (!Recognition) return undefined
+
+    const recognition = new Recognition()
+    recognition.lang = 'en-US'
+    recognition.interimResults = true
+    recognition.continuous = false
+    recognition.onresult = (event) => {
+      let transcript = ''
+      for (let index = event.resultIndex; index < event.results.length; index += 1) {
+        transcript += event.results[index][0].transcript
+        if (event.results[index].isFinal) {
+          const finalTranscript = transcript.trim()
+          setMessage(finalTranscript)
+          askAI(finalTranscript)
+        }
+      }
+    }
+    recognition.onend = () => setIsListening(false)
+    recognition.onerror = () => setIsListening(false)
+    recognitionRef.current = recognition
+    return () => recognition.abort()
+  }, [askAI])
+
+  function toggleListening() {
+    if (!recognitionRef.current) {
+      setAnswer('Voice recognition is not supported in this browser. Use Chrome or Edge.')
+      return
+    }
+    if (isListening) {
+      recognitionRef.current.stop()
+      setIsListening(false)
+      return
+    }
+    setMessage('')
+    try {
+      recognitionRef.current.start()
+      setIsListening(true)
+    } catch {
+      setIsListening(false)
     }
   }
 
@@ -144,13 +198,31 @@ function AIAssistant({ token, compact = false }) {
               ))}
             </div>
           )}
-          <form className="ai-chat" onSubmit={askAI}>
+          <form
+            className="ai-chat"
+            onSubmit={(event) => {
+              event.preventDefault()
+              askAI(message)
+            }}
+          >
             <input
               value={message}
               onChange={(event) => setMessage(event.target.value)}
-              placeholder="Ask about today, breaks or anomalies"
+              placeholder="Try: find today's attendance"
               aria-label="Ask AI assistant"
             />
+            <button
+              type="button"
+              className={`voice-button ${isListening ? 'listening' : ''}`}
+              onClick={toggleListening}
+              aria-label={isListening ? 'Stop voice assistant' : 'Start voice assistant'}
+              title={isListening ? 'Listening...' : 'Speak a command'}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Z" />
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3M8 22h8" />
+              </svg>
+            </button>
             <button type="submit" disabled={chatLoading}>{chatLoading ? '...' : 'Ask'}</button>
           </form>
           {answer && <p className="ai-answer"><span>AI</span>{answer}</p>}
@@ -668,7 +740,7 @@ function AdminView({ token }) {
     }
   }
 
-  function exportAttendance() {
+  const exportAttendance = useCallback(() => {
     const header = ['Employee', 'Date', 'Check-in time', 'Distance (m)', 'GPS accuracy (m)']
     const rows = records.map((record) => [
       record.employeeName,
@@ -686,7 +758,7 @@ function AdminView({ token }) {
     link.download = `attendly-attendance-${new Date().toISOString().slice(0, 10)}.csv`
     link.click()
     URL.revokeObjectURL(url)
-  }
+  }, [records])
 
   const loadRecords = useCallback(async () => {
     try {
@@ -716,6 +788,24 @@ function AdminView({ token }) {
       window.clearInterval(timer)
     }
   }, [loadEmployees, loadRecords])
+
+  useEffect(() => {
+    function handleVoiceAction(event) {
+      const action = event.detail
+      if (action?.type === 'navigate' && ['attendance', 'employees', 'ai'].includes(action.panel)) {
+        setActivePanel(action.panel)
+      }
+      if (action?.type === 'exportAttendance') {
+        exportAttendance()
+      }
+      if (action?.type === 'employeeCreated') {
+        setEmployeeMessage(`${action.employee.name} was created successfully.`)
+        loadEmployees()
+      }
+    }
+    window.addEventListener('attendly-voice-action', handleVoiceAction)
+    return () => window.removeEventListener('attendly-voice-action', handleVoiceAction)
+  }, [exportAttendance, loadEmployees])
 
   const today = new Date().toISOString().slice(0, 10)
   const todayRecords = records.filter((record) => record.date === today)
@@ -858,6 +948,22 @@ function App() {
         window.clearInterval(window.__attendanceUpdateTimer)
       }
     }
+  }, [])
+
+  useEffect(() => {
+    function handleGlobalVoiceAction(event) {
+      const action = event.detail
+      if (action?.type !== 'navigate') return
+      if (action.panel === 'ai') {
+        setProfileOpen(false)
+        setAIOpen(true)
+      } else if (action.panel === 'attendance' || action.panel === 'employees') {
+        setProfileOpen(false)
+        setAIOpen(false)
+      }
+    }
+    window.addEventListener('attendly-voice-action', handleGlobalVoiceAction)
+    return () => window.removeEventListener('attendly-voice-action', handleGlobalVoiceAction)
   }, [])
 
   useEffect(() => {

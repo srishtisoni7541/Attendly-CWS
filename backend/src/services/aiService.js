@@ -1,6 +1,7 @@
 import { Attendance } from '../models/attendanceModel.js'
 import { EmployeeBreak } from '../models/breakModel.js'
 import { User } from '../models/userModel.js'
+import bcrypt from 'bcryptjs'
 
 function localInsights(records, breaks, employees, scopeName) {
   const today = new Date().toISOString().slice(0, 10)
@@ -103,6 +104,117 @@ export const aiService = {
   async chat({ role, name, message }) {
     const insights = await this.getInsights({ role, name })
     const question = message.trim()
+    const normalized = question.toLowerCase().replace(/[?.!]/g, ' ').replace(/\s+/g, ' ').trim()
+
+    if (role === 'admin') {
+      const today = new Date().toISOString().slice(0, 10)
+
+      if (/^(open|show|go to) (the )?(attendance|dashboard)/.test(normalized)) {
+        return {
+          answer: 'Opening the attendance dashboard.',
+          action: { type: 'navigate', panel: 'attendance' },
+        }
+      }
+      if (/^(open|show|go to) (the )?(employee|employees|employee management|employee accounts)/.test(normalized)) {
+        return {
+          answer: 'Opening employee management.',
+          action: { type: 'navigate', panel: 'employees' },
+        }
+      }
+      if (/^(open|show|go to) (the )?(ai|ai insights|insights)/.test(normalized)) {
+        return {
+          answer: 'Opening AI insights.',
+          action: { type: 'navigate', panel: 'ai' },
+        }
+      }
+      if (/export|download.*(attendance|csv)/.test(normalized)) {
+        return {
+          answer: 'Downloading today’s attendance as a CSV file.',
+          action: { type: 'exportAttendance' },
+        }
+      }
+      if (/today.*attendance|attendance.*today|present.*today|who.*checked.*in/.test(normalized)) {
+        const records = await Attendance.find({ date: today }).sort({ checkInAt: 1 })
+        const employees = await User.find({ role: 'employee' }).select('name').lean()
+        const names = records.map((record) => record.employeeName)
+        const present = new Set(names.map((employee) => employee.toLowerCase()))
+        const absent = employees
+          .map((employee) => employee.name)
+          .filter((employee) => !present.has(employee.toLowerCase()))
+        const answer = names.length
+          ? `${names.length} employees are present today: ${names.join(', ')}. ${absent.length ? `Not checked in: ${absent.join(', ')}.` : 'Everyone has checked in.'}`
+          : `No employee has checked in today. ${absent.length ? `Absent: ${absent.join(', ')}.` : ''}`
+        return { answer, action: { type: 'navigate', panel: 'attendance' } }
+      }
+      if (/total employees|how many employees|list employees|show all employees/.test(normalized)) {
+        const employees = await User.find({ role: 'employee' })
+          .select('name username')
+          .sort({ name: 1 })
+          .lean()
+        return {
+          answer: employees.length
+            ? `There are ${employees.length} employees: ${employees.map((employee) => employee.name).join(', ')}.`
+            : 'There are no employee accounts yet.',
+          action: { type: 'navigate', panel: 'employees' },
+        }
+      }
+      const searchMatch = question.match(/^(?:search|find|show|look up)\s+(?:for\s+)?(?:the\s+)?(?:employee\s+)?(.+?)(?:'s account)?$/i)
+      if (/^(search|find|show|look up) /.test(normalized) && searchMatch) {
+        const searchName = searchMatch[1].trim()
+        const escaped = searchName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        const employee = await User.findOne({
+          role: 'employee',
+          $or: [
+            { name: { $regex: escaped, $options: 'i' } },
+            { username: { $regex: escaped, $options: 'i' } },
+          ],
+        }).select('name username createdAt').lean()
+        if (!employee) {
+          return { answer: `No employee account matched "${searchName}".` }
+        }
+        const todayRecord = await Attendance.findOne({ employeeName: employee.name, date: today })
+        return {
+          answer: `${employee.name}'s username is ${employee.username}. They are ${todayRecord ? 'present today' : 'not checked in today'}.`,
+          employee,
+          action: { type: 'navigate', panel: 'employees' },
+        }
+      }
+      if (/^(create|add)\s+(?:an?\s+)?(?:new\s+)?employee\b/i.test(question)) {
+        const usernameMatch = question.match(/(?:username|user name|email)\s+(?:is\s+)?([a-z0-9._@-]+)/i)
+        const passwordMatch = question.match(/(?:password|pwd)\s+(?:is\s+)?([^\s,.]+)/i)
+        const nameMatch = question.match(/(?:^.*?\bemployee\b)\s+(.+?)(?:\s+(?:username|user name|email|password)\b|$)/i)
+        const employeeName = nameMatch?.[1]?.replace(/\s+(?:named|called)\s+/i, ' ').trim()
+        const missing = []
+        if (!employeeName) missing.push('name')
+        if (!usernameMatch) missing.push('username')
+        if (!passwordMatch) missing.push('password')
+        if (missing.length) {
+          return {
+            answer: `Please provide the employee ${missing.join(', ')}. Example: create employee Rahul Sharma, username rahul, password Rahul123.`,
+          }
+        }
+        if (passwordMatch[1].length < 6) {
+          return { answer: 'The employee password must be at least 6 characters.' }
+        }
+        const username = usernameMatch[1].trim().toLowerCase()
+        const existing = await User.findOne({ username })
+        if (existing) {
+          return { answer: `An employee account with username ${username} already exists.` }
+        }
+        const passwordHash = await bcrypt.hash(passwordMatch[1], 12)
+        const employee = await User.create({
+          name: employeeName,
+          username,
+          passwordHash,
+          role: 'employee',
+        })
+        return {
+          answer: `Employee ${employee.name} was created successfully with username ${employee.username}.`,
+          action: { type: 'employeeCreated', employee: { name: employee.name, username: employee.username } },
+        }
+      }
+    }
+
     let answer = `I analyzed your ${role === 'admin' ? 'organization' : 'attendance'}: ${insights.summary}`
 
     if (/absent|present|today|attendance/i.test(question)) {

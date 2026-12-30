@@ -482,7 +482,7 @@ function Clock() {
   )
 }
 
-function Topbar({ user, onLogout, onInstall, onProfile, profileOpen, onAI, aiOpen, onDashboard, onBranches, branchesOpen, dashboardOpen, standalone }) {
+function Topbar({ user, onLogout, onInstall, onProfile, profileOpen, onAI, aiOpen, onDashboard, onBranches, branchesOpen, onRequests, requestsOpen, dashboardOpen, standalone }) {
   return (
     <nav className="topbar px-4 sm:px-10">
       <div className="brand">
@@ -498,6 +498,9 @@ function Topbar({ user, onLogout, onInstall, onProfile, profileOpen, onAI, aiOpe
             <span>▦</span> Branches
           </button>
         )}
+        <button type="button" className={requestsOpen ? 'active' : ''} onClick={onRequests}>
+          <span>✓</span> Requests
+        </button>
         <button type="button" className={aiOpen ? 'active' : ''} onClick={onAI}>
           <span>✦</span> AI
         </button>
@@ -917,6 +920,133 @@ function EmployeeView({ notify, user, token }) {
           </div>
         </div>
       </section>
+    </main>
+  )
+}
+
+function RequestView({ token, role }) {
+  const [requests, setRequests] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [type, setType] = useState('Leave')
+  const [fromDate, setFromDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [toDate, setToDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [reason, setReason] = useState('')
+  const [message, setMessage] = useState('')
+  const [decisionDialog, setDecisionDialog] = useState(null)
+  const [decisionStatus, setDecisionStatus] = useState('Approved')
+  const [adminNote, setAdminNote] = useState('')
+
+  const loadRequests = useCallback(async () => {
+    setLoading(true)
+    try {
+      const response = await fetch(`${API_URL}/api/attendance-requests`, {
+        credentials: 'include',
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (!response.ok) throw new Error('Could not load requests.')
+      setRequests((await response.json()).requests)
+    } catch (error) {
+      setMessage(error.message)
+    } finally {
+      setLoading(false)
+    }
+  }, [token])
+
+  useEffect(() => {
+    const timer = window.setTimeout(loadRequests, 0)
+    return () => window.clearTimeout(timer)
+  }, [loadRequests])
+
+  async function submitRequest(event) {
+    event.preventDefault()
+    setMessage('')
+    try {
+      const response = await fetch(`${API_URL}/api/attendance-requests`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ type, fromDate, toDate: type === 'Half-day' ? fromDate : toDate, reason }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error)
+      setDialogOpen(false)
+      setReason('')
+      setMessage('Request submitted. Waiting for admin approval.')
+      await loadRequests()
+    } catch (error) {
+      setMessage(error.message)
+    }
+  }
+
+  async function submitDecision(event) {
+    event.preventDefault()
+    setMessage('')
+    try {
+      const response = await fetch(`${API_URL}/api/attendance-requests/${decisionDialog.id}/decision`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ status: decisionStatus, adminNote }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error)
+      setDecisionDialog(null)
+      setAdminNote('')
+      setMessage(`Request ${decisionStatus.toLower()} successfully.`)
+      await loadRequests()
+    } catch (error) {
+      setMessage(error.message)
+    }
+  }
+
+  const pending = requests.filter((request) => request.status === 'Pending')
+
+  return (
+    <main className="admin-layout">
+      <header className="admin-header">
+        <div><p className="eyebrow">{role === 'admin' ? 'Approval center' : 'My requests'}</p><h1>Leave & Half-day</h1></div>
+        {role === 'employee' && <button type="button" className="refresh-button" onClick={() => setDialogOpen(true)}>+ New request</button>}
+      </header>
+      {message && <div className="employee-message">{message}</div>}
+      {role === 'admin' && <section className="stats-grid request-stats"><article><div className="stat-icon orange"><span>!</span></div><div><p>Pending</p><strong>{pending.length}</strong></div></article></section>}
+      <section className="table-card">
+        <div className="table-heading"><div><h2>{role === 'admin' ? 'All requests' : 'Request history'}</h2><p>{requests.length} requests</p></div></div>
+        {loading ? <div className="empty-state">Loading requests...</div> : requests.length === 0 ? (
+          <div className="empty-state"><strong>No requests</strong><p>{role === 'employee' ? 'Submit a leave or half-day request.' : 'Employee requests will appear here.'}</p></div>
+        ) : (
+          <div className="table-wrap"><table><thead><tr>{role === 'admin' && <th>Employee</th>}<th>Type</th><th>Dates</th><th>Reason</th><th>Status</th>{role === 'admin' && <th>Action</th>}</tr></thead><tbody>
+            {requests.map((request) => (
+              <tr key={request.id || request._id}>
+                {role === 'admin' && <td><strong>{request.employeeName}</strong><small className="table-subtext">{request.branch || 'No branch'}</small></td>}
+                <td><span className={`request-type ${request.type === 'Leave' ? 'leave' : 'half'}`}>{request.type}</span></td>
+                <td>{request.fromDate}{request.toDate !== request.fromDate ? ` → ${request.toDate}` : ''}</td>
+                <td>{request.reason}</td>
+                <td><span className={`request-status ${request.status.toLowerCase()}`}>{request.status}</span></td>
+                {role === 'admin' && <td>{request.status === 'Pending' ? <button type="button" className="table-text-button" onClick={() => { setDecisionDialog(request); setDecisionStatus('Approved'); setAdminNote('') }}>Review</button> : <small>{request.reviewedBy || ''}</small>}</td>}
+              </tr>
+            ))}
+          </tbody></table></div>
+        )}
+      </section>
+      <Dialog open={dialogOpen} title="New attendance request" description="Your request will be visible to the administrator until approval." onClose={() => setDialogOpen(false)}>
+        <form className="dialog-form" onSubmit={submitRequest}>
+          <label>Request type<select value={type} onChange={(event) => setType(event.target.value)}><option>Leave</option><option>Half-day</option></select></label>
+          <label>{type === 'Leave' ? 'Start date' : 'Date'}<input type="date" value={fromDate} onChange={(event) => setFromDate(event.target.value)} /></label>
+          {type === 'Leave' && <label>End date<input type="date" min={fromDate} value={toDate} onChange={(event) => setToDate(event.target.value)} /></label>}
+          <label>Reason<textarea value={reason} onChange={(event) => setReason(event.target.value)} placeholder="Example: medical appointment" /></label>
+          <div className="dialog-actions"><button type="button" className="dialog-secondary" onClick={() => setDialogOpen(false)}>Cancel</button><button type="submit" className="dialog-primary">Submit request</button></div>
+        </form>
+      </Dialog>
+      <Dialog open={Boolean(decisionDialog)} title="Review request" description={decisionDialog ? `${decisionDialog.employeeName} · ${decisionDialog.type} · ${decisionDialog.reason}` : ''} onClose={() => setDecisionDialog(null)}>
+        {decisionDialog && (
+          <form className="dialog-form" onSubmit={submitDecision}>
+            <label>Decision<select value={decisionStatus} onChange={(event) => setDecisionStatus(event.target.value)}><option>Approved</option><option>Rejected</option></select></label>
+            <label>{decisionStatus === 'Rejected' ? 'Rejection note (required)' : 'Admin note (optional)'}<textarea value={adminNote} onChange={(event) => setAdminNote(event.target.value)} placeholder={decisionStatus === 'Rejected' ? 'Reason for rejection' : 'Optional note'} /></label>
+            <div className="dialog-actions"><button type="button" className="dialog-secondary" onClick={() => setDecisionDialog(null)}>Cancel</button><button type="submit" className={decisionStatus === 'Approved' ? 'dialog-primary' : 'dialog-danger'}>{decisionStatus}</button></div>
+          </form>
+        )}
+      </Dialog>
     </main>
   )
 }
@@ -1534,6 +1664,7 @@ function App() {
   const [profileOpen, setProfileOpen] = useState(false)
   const [aiOpen, setAIOpen] = useState(false)
   const [branchesOpen, setBranchesOpen] = useState(false)
+  const [requestsOpen, setRequestsOpen] = useState(false)
   const [standalone] = useState(
     window.matchMedia('(display-mode: standalone)').matches ||
     window.navigator.standalone === true,
@@ -1584,6 +1715,7 @@ function App() {
         setProfileOpen(false)
         setAIOpen(false)
         setBranchesOpen(false)
+        setRequestsOpen(false)
       }
     }
     window.addEventListener('attendly-voice-action', handleGlobalVoiceAction)
@@ -1646,12 +1778,14 @@ function App() {
         onProfile={() => {
           setAIOpen(false)
           setBranchesOpen(false)
+          setRequestsOpen(false)
           setProfileOpen(true)
         }}
         profileOpen={profileOpen}
         onAI={() => {
           setProfileOpen(false)
           setBranchesOpen(false)
+          setRequestsOpen(false)
           setAIOpen(true)
           window.dispatchEvent(new CustomEvent('attendly-activate-voice'))
         }}
@@ -1659,19 +1793,30 @@ function App() {
         onDashboard={() => {
           setProfileOpen(false)
           setBranchesOpen(false)
+          setRequestsOpen(false)
           setAIOpen(false)
         }}
         onBranches={() => {
           setProfileOpen(false)
           setAIOpen(false)
+          setRequestsOpen(false)
           setBranchesOpen(true)
         }}
+        onRequests={() => {
+          setProfileOpen(false)
+          setAIOpen(false)
+          setBranchesOpen(false)
+          setRequestsOpen(true)
+        }}
         branchesOpen={branchesOpen}
-        dashboardOpen={!profileOpen && !aiOpen && !branchesOpen}
+        requestsOpen={requestsOpen}
+        dashboardOpen={!profileOpen && !aiOpen && !branchesOpen && !requestsOpen}
         standalone={standalone}
       />
       <FloatingVoiceAssistant token={session.token} />
-      {branchesOpen
+      {requestsOpen
+        ? <RequestView token={session.token} role={session.user.role} />
+        : branchesOpen
         ? session.user.role === 'admin'
           ? <BranchView token={session.token} />
           : null

@@ -2,10 +2,14 @@ import { Attendance } from '../models/attendanceModel.js'
 import { EmployeeBreak } from '../models/breakModel.js'
 import { User } from '../models/userModel.js'
 import bcrypt from 'bcryptjs'
+import { Branch } from '../models/branchModel.js'
 
 function localInsights(records, breaks, employees, scopeName) {
   const today = new Date().toISOString().slice(0, 10)
-  const todayRecords = records.filter((record) => record.date === today)
+  const todayRecords = records.filter((record) =>
+    record.date === today &&
+    (!record.status || record.status === 'Present' || record.status === 'Half-day' || record.status === 'On-duty'),
+  )
   const employeeCheckedToday = scopeName
     ? todayRecords.some((record) => record.employeeName.toLowerCase() === scopeName.toLowerCase())
     : false
@@ -133,6 +137,108 @@ export const aiService = {
           action: { type: 'exportAttendance' },
         }
       }
+      const createBranchMatch = question.match(/^(?:create|add|banao|banawo)\s+(?:a\s+)?(?:new\s+)?branch\s+(.+?)\s+(?:code|ka code)\s+([a-z0-9_-]+)(?:\s+(?:address|pata)\s+(.+))?$/i)
+      if (createBranchMatch) {
+        const name = createBranchMatch[1].trim()
+        const code = createBranchMatch[2].trim().toUpperCase()
+        const address = createBranchMatch[3]?.trim() || ''
+        if (!/^[A-Z0-9_-]{2,12}$/.test(code)) return { answer: 'Branch code 2 se 12 letters ya numbers ka hona chahiye.' }
+        const existing = await Branch.findOne({
+          $or: [{ name: { $regex: `^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } }, { code }],
+        })
+        if (existing) return { answer: `Branch "${name}" or code "${code}" already exists.` }
+        const branch = await Branch.create({ name, code, address })
+        return {
+          answer: `${branch.name} branch created successfully with code ${branch.code}.`,
+          action: { type: 'refreshBranches' },
+        }
+      }
+      const dateMatch = question.match(/\b(\d{4}-\d{2}-\d{2})\b/)
+      const correctionMatch = question.match(/^(?:mark|correct|update|set)\s+(.+?)\s+(?:attendance\s+(?:on|for)\s+)?(?:on\s+)?(\d{4}-\d{2}-\d{2})\s+(?:to|as)\s+(present|half[\s-]?day|absent|leave|on[\s-]?duty)\b/i)
+      if (correctionMatch) {
+        const employeeName = correctionMatch[1].replace(/\battendance\b/i, '').replace(/^(employee|karmchari)\s+/i, '').trim()
+        const date = correctionMatch[2]
+        const statusText = correctionMatch[3].toLowerCase()
+        const status = statusText.includes('half') ? 'Half-day'
+          : statusText === 'present' ? 'Present'
+          : statusText === 'absent' ? 'Absent'
+          : statusText === 'leave' ? 'Leave'
+          : 'On-duty'
+        const employee = await User.findOne({
+          role: 'employee',
+          name: { $regex: employeeName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' },
+        }).select('name branch section').lean()
+        if (!employee) return { answer: `Employee "${employeeName}" not found.` }
+        const reasonMatch = question.match(/(?:reason|because|for)\s+(.+)$/i)
+        const reason = reasonMatch?.[1]?.trim() || `Voice correction to ${status}`
+        const existing = await Attendance.findOne({ employeeName: employee.name, date })
+        const previousStatus = existing?.status || 'Present'
+        const correction = {
+          previousStatus,
+          newStatus: status,
+          reason,
+          correctedBy: name || 'Admin',
+          correctedAt: new Date(),
+        }
+        if (existing) {
+          await Attendance.findByIdAndUpdate(existing._id, {
+            $set: { status, reason, branch: employee.branch || employee.section || existing.branch || existing.section || '', source: 'Correction' },
+            $push: { correctionHistory: correction },
+          })
+        } else {
+          await Attendance.create({
+            employeeName: employee.name,
+            date,
+            status,
+            reason,
+            branch: employee.branch || employee.section || '',
+            source: 'Admin',
+          })
+        }
+        return {
+          answer: `${employee.name} is updated to ${status} for ${date}. Reason: ${reason}.`,
+          action: { type: 'refreshAttendance' },
+        }
+      }
+      const branchMatch = question.match(/(?:transfer|change|shift|move)\s+(.+?)\s+(?:branch|office)\s+(?:to|as)\s+(.+?)(?:\s+(?:effective|from)\s+(\d{4}-\d{2}-\d{2}))?$/i)
+      if (branchMatch) {
+        const employeeName = branchMatch[1].replace(/^(employee|karmchari)\s+/i, '').trim()
+        const branch = branchMatch[2].replace(/\s+(?:effective|from)\b.*$/i, '').trim()
+        const effectiveFrom = branchMatch[3] || new Date().toISOString().slice(0, 10)
+        const reasonMatch = question.match(/(?:reason|because|wajah|kyunki)\s+(.+)$/i)
+        const reason = reasonMatch?.[1]?.trim() || ''
+        const employee = await User.findOne({
+          role: 'employee',
+          name: { $regex: employeeName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' },
+        })
+        if (!employee) return { answer: `Employee "${employeeName}" not found.` }
+        const branchExists = await Branch.findOne({
+          name: { $regex: `^${branch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' },
+          isActive: true,
+        })
+        if (!branchExists) return { answer: `Branch "${branch}" does not exist. Create it first.` }
+        const previousBranch = employee.branch || employee.section || ''
+        if (effectiveFrom <= new Date().toISOString().slice(0, 10)) {
+          employee.branch = branch
+        }
+        employee.branchHistory.push({
+          branch,
+          previousBranch,
+          effectiveFrom,
+          reason,
+          changedBy: name || 'Admin',
+          changedAt: new Date(),
+        })
+        await employee.save()
+        await Attendance.updateMany(
+          { employeeName: employee.name, date: { $gte: effectiveFrom } },
+          { $set: { branch } },
+        )
+        return {
+          answer: `${employee.name} transferred to ${branch} branch, effective ${effectiveFrom}.`,
+          action: { type: 'refreshEmployees' },
+        }
+      }
       if (/today.*attendance|attendance.*today|present.*today|who.*checked.*in|aaj.*(attendance|present|update|status)|(?:update|status).*(aaj|today)/.test(normalized)) {
         const records = await Attendance.find({ date: today }).sort({ checkInAt: 1 })
         const employees = await User.find({ role: 'employee' }).select('name').lean()
@@ -155,6 +261,25 @@ export const aiService = {
           answer: employees.length
             ? `There are ${employees.length} employees: ${employees.map((employee) => employee.name).join(', ')}.`
             : 'There are no employee accounts yet.',
+          action: { type: 'navigate', panel: 'employees' },
+        }
+      }
+      const historyMatch = question.match(/^(?:show|find|dikhao|dikhaiye)\s+(?:(?:branch|transfer)\s+)?(?:history\s+(?:of|for)\s+)?(.+?)(?:\s+(?:branch|transfer)\s+history)?$/i)
+      if (historyMatch && /(history|itihas|transfer|transfer history)/i.test(normalized)) {
+        const searchName = historyMatch[1].trim()
+        const employee = await User.findOne({
+          role: 'employee',
+          name: { $regex: searchName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' },
+        }).select('name branch branchHistory').lean()
+        if (!employee) return { answer: `Employee "${searchName}" not found.` }
+        if (!employee.branchHistory?.length) {
+          return { answer: `${employee.name} has no branch transfer history. Current branch: ${employee.branch || 'not assigned'}.` }
+        }
+        const timeline = [...employee.branchHistory].reverse().map((item) =>
+          `${item.previousBranch ? `${item.previousBranch} to ${item.branch}` : `assigned to ${item.branch}`} effective ${item.effectiveFrom}${item.reason ? `, reason ${item.reason}` : ''}`,
+        ).join('. ')
+        return {
+          answer: `${employee.name}'s branch history: ${timeline}.`,
           action: { type: 'navigate', panel: 'employees' },
         }
       }
@@ -182,6 +307,7 @@ export const aiService = {
       if (/^(create|add|banao|banawo|naya employee|new employee)|(?:employee|karmchari).*(banao|banawo|banaiye|create|add|karo)\b/i.test(question)) {
         const usernameMatch = question.match(/(?:username|user name|email|mail)\s*(?:is|hai|:|-)?\s*([a-z0-9._@-]+)/i)
         const passwordMatch = question.match(/(?:password|pass|pwd)\s*(?:is|hai|:|-)?\s*([^\s,.]+)/i)
+        const branchMatch = question.match(/(?:branch|office)\s*(?:is|hai|:|-)?\s*([a-z0-9 -]+?)(?=\s+(?:email|mail|username|password|pass|pwd)\b|$)/i)
         const nameMatch = question.match(/(?:name|naam)\s*(?:is|hai|:|-)?\s*(.+?)(?=\s+(?:email|mail|username|user name|password|pass|pwd)\b|$)/i)
         let employeeName = nameMatch?.[1]?.replace(/\b(?:named|called)\b/gi, '').trim()
 
@@ -209,6 +335,7 @@ export const aiService = {
               name: employeeName || '',
               username,
               password,
+              branch: branchMatch?.[1]?.trim() || '',
             },
           }
         }
@@ -225,6 +352,12 @@ export const aiService = {
           username,
           passwordHash,
           role: 'employee',
+          branch: branchMatch?.[1]?.trim() || '',
+          branchHistory: branchMatch?.[1]?.trim() ? [{
+            branch: branchMatch[1].trim(),
+            effectiveFrom: new Date().toISOString().slice(0, 10),
+            changedBy: name || 'Admin',
+          }] : [],
         })
         return {
           answer: `Employee ${employee.name} was created successfully with username ${employee.username}.`,

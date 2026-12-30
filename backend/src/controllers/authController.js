@@ -1,6 +1,7 @@
 import jwt from 'jsonwebtoken'
 import bcrypt from 'bcryptjs'
 import { User } from '../models/userModel.js'
+import { Branch } from '../models/branchModel.js'
 
 function getSecret() {
   return process.env.JWT_SECRET
@@ -12,8 +13,16 @@ export const authController = {
       const name = request.body.name?.trim()
       const username = request.body.username?.trim().toLowerCase()
       const password = request.body.password
+      const branch = (request.body.branch || request.body.section)?.trim()
       if (!name || !username || !password) {
         return response.status(400).json({ error: 'Name, username and password are required.' })
+      }
+      if (branch) {
+        const branchExists = await Branch.findOne({
+          name: { $regex: `^${branch.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' },
+          isActive: true,
+        })
+        if (!branchExists) return response.status(400).json({ error: 'Select an existing branch.' })
       }
       if (password.length < 6) {
         return response.status(400).json({ error: 'Password must be at least 6 characters.' })
@@ -25,7 +34,18 @@ export const authController = {
       }
 
       const passwordHash = await bcrypt.hash(password, 12)
-      const user = await User.create({ name, username, passwordHash, role: 'employee' })
+      const user = await User.create({
+        name,
+        username,
+        passwordHash,
+        role: 'employee',
+        branch,
+        branchHistory: branch ? [{
+          branch,
+          effectiveFrom: new Date().toISOString().slice(0, 10),
+          changedBy: request.user?.name || 'Admin',
+        }] : [],
+      })
       response.status(201).json({
         user: {
           id: user._id.toString(),
@@ -33,6 +53,7 @@ export const authController = {
           name: user.name,
           username: user.username,
           createdAt: user.createdAt,
+          branch: user.branch || user.section || '',
         },
       })
     } catch (error) {
@@ -79,7 +100,7 @@ export const authController = {
   async listEmployees(_request, response, next) {
     try {
       const employees = await User.find({ role: 'employee' })
-        .select('_id name username role createdAt')
+        .select('_id name username role createdAt branch section branchHistory sectionHistory')
         .sort({ createdAt: -1 })
       response.json({
         employees: employees.map((employee) => ({
@@ -88,7 +109,54 @@ export const authController = {
           username: employee.username,
           role: employee.role,
           createdAt: employee.createdAt,
+          branch: employee.branch || employee.section || '',
+          branchHistory: employee.branchHistory?.length ? employee.branchHistory : employee.sectionHistory,
         })),
+      })
+    } catch (error) {
+      next(error)
+    }
+  },
+
+  async listBranches(_request, response, next) {
+    try {
+      const branches = await Branch.find({ isActive: true }).sort({ name: 1 })
+      response.json({
+        branches: branches.map((branch) => ({
+          id: branch._id.toString(),
+          name: branch.name,
+          code: branch.code,
+          address: branch.address,
+        })),
+      })
+    } catch (error) {
+      next(error)
+    }
+  },
+
+  async createBranch(request, response, next) {
+    try {
+      const name = request.body.name?.trim()
+      const code = request.body.code?.trim().toUpperCase()
+      const address = request.body.address?.trim() || ''
+      if (!name || !code) {
+        return response.status(400).json({ error: 'Branch name and code are required.' })
+      }
+      if (!/^[A-Z0-9_-]{2,12}$/.test(code)) {
+        return response.status(400).json({ error: 'Branch code must be 2-12 letters, numbers, hyphen or underscore.' })
+      }
+      const existing = await Branch.findOne({
+        $or: [{ name: { $regex: `^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' } }, { code }],
+      })
+      if (existing) return response.status(409).json({ error: 'This branch name or code already exists.' })
+      const branch = await Branch.create({ name, code, address })
+      response.status(201).json({
+        branch: {
+          id: branch._id.toString(),
+          name: branch.name,
+          code: branch.code,
+          address: branch.address,
+        },
       })
     } catch (error) {
       next(error)

@@ -14,3 +14,4 @@ attendanceRoutes.post('/breaks/start', requireRole('employee'), breakController.
 attendanceRoutes.post('/breaks/end', requireRole('employee'), breakController.end)
 attendanceRoutes.get('/breaks/me', requireRole('employee'), breakController.getMine)
 attendanceRoutes.get('/breaks', requireRole('admin'), breakController.getAll)
+attendanceRoutes.post('/attendance/exception', requireRole('admin'), attendanceController.setException)

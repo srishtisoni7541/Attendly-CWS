@@ -317,13 +317,25 @@ td { height: 68px; padding: 0 24px; border-top: 1px solid var(--line); font-size
 .profile-details small { color: #98a1b1; margin-bottom: 3px; }
 .profile-details strong { overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
 .employee-management { display: grid; grid-template-columns: 320px 1fr; gap: 18px; }
+.employee-setup-column { display: flex; flex-direction: column; gap: 14px; }
 .employee-create-card, .employee-list-card { background: white; border: 1px solid var(--line); border-radius: 14px; }
 .employee-create-card { padding: 22px; display: flex; flex-direction: column; }
 .employee-create-heading { margin-bottom: 18px; }
 .employee-create-heading h2 { font-size: 16px; margin: 0 0 4px; }
 .employee-create-heading p { color: var(--muted); font-size: 12px; }
 .employee-create-card label { font-size: 12px; font-weight: 800; margin: 0 0 7px 2px; }
-.employee-create-card input { height: 44px; border: 1px solid #dde3ea; border-radius: 9px; padding: 0 12px; margin-bottom: 12px; outline: none; }
+.employee-create-card input, .employee-create-card select { height: 44px; border: 1px solid #dde3ea; border-radius: 9px; padding: 0 12px; margin-bottom: 12px; outline: none; background: white; }
+.branch-list { display: flex; flex-wrap: wrap; gap: 6px; border: 1px solid var(--line); border-radius: 12px; background: white; padding: 12px; }
+.branch-list strong { width: 100%; font-size: 11px; }
+.branch-list span { border-radius: 20px; background: #eff8f4; color: #4b9d82; padding: 5px 8px; font-size: 10px; font-weight: 800; }
+.employee-history-button { border: 0; background: transparent; padding: 0; cursor: pointer; text-align: left; }
+.transfer-history-card { margin-top: 18px; }
+.transfer-timeline { display: grid; gap: 12px; padding: 4px 18px 18px; }
+.transfer-timeline-item { display: grid; grid-template-columns: 12px 1fr; gap: 10px; border-left: 1px solid #dde3ea; padding: 2px 0 2px 10px; }
+.transfer-dot { width: 8px; height: 8px; border-radius: 50%; background: #64bea5; margin-left: -15px; margin-top: 5px; box-shadow: 0 0 0 4px #eff8f4; }
+.transfer-timeline-item strong { font-size: 12px; }
+.transfer-timeline-item p { margin: 3px 0; color: #59677a; font-size: 11px; }
+.transfer-timeline-item small { color: #8993a3; font-size: 9px; }
 .employee-create-card input:focus { border-color: #83cdb7; }
 .employee-create-card button { height: 44px; border: 0; border-radius: 9px; background: #64bea5; color: white; font-weight: 800; cursor: pointer; }
 .employee-message { margin: 0 0 10px; border-radius: 8px; background: #eff8f4; color: #4b9d82; padding: 9px 10px; font-size: 12px; }
@@ -383,6 +395,12 @@ td { height: 68px; padding: 0 24px; border-top: 1px solid var(--line); font-size
 @keyframes voice-pulse { 50% { box-shadow: 0 0 0 5px rgba(230,95,100,.16); } }
 .ai-answer { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 0; border-radius: 10px; background: rgba(255,255,255,.82); padding: 10px; color: #59677a; font-size: 11px; line-height: 1.5; }
 .ai-answer span { flex: 0 0 auto; border-radius: 6px; background: #64bea5; color: white; padding: 3px 5px; font-size: 8px; font-weight: 900; }
+.exception-card { padding-bottom: 18px; }
+.exception-form { display: grid; grid-template-columns: 1.2fr .9fr 1fr 1.5fr auto; gap: 8px; align-items: end; padding: 0 18px 10px; }
+.exception-form label { display: block; grid-row: 1; align-self: start; font-size: 10px; font-weight: 800; color: #8993a3; }
+.exception-form input, .exception-form select { height: 42px; width: 100%; border: 1px solid #dde3ea; border-radius: 9px; background: white; padding: 0 10px; }
+.exception-form button { height: 42px; border: 0; border-radius: 9px; background: #172033; color: white; font-weight: 800; cursor: pointer; }
+.table-text-button { margin-left: 8px; border: 0; background: transparent; color: #3f927a; font-weight: 800; cursor: pointer; }
 .floating-voice {
   position: fixed;
   right: 22px;

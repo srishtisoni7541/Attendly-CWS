@@ -87,8 +87,11 @@ export const attendanceService = {
 
     const today = new Date().toISOString().slice(0, 10)
     const monthPrefix = today.slice(0, 7)
-    const monthlyRecords = records.filter((record) => record.date.startsWith(monthPrefix))
-    const distinctDates = [...new Set(records.map((record) => record.date))].sort().reverse()
+    const presentRecords = records.filter((record) =>
+      !record.status || record.status === 'Present' || record.status === 'Half-day' || record.status === 'On-duty',
+    )
+    const monthlyRecords = presentRecords.filter((record) => record.date.startsWith(monthPrefix))
+    const distinctDates = [...new Set(presentRecords.map((record) => record.date))].sort().reverse()
     let streak = 0
     const cursor = new Date(`${today}T00:00:00.000Z`)
     if (distinctDates[0] !== today) cursor.setUTCDate(cursor.getUTCDate() - 1)
@@ -101,14 +104,14 @@ export const attendanceService = {
       }
     }
 
-    const checkedToday = records.some((record) => record.date === today)
+    const checkedToday = presentRecords.some((record) => record.date === today)
     const lowAccuracyCount = records.filter((record) => record.accuracy && record.accuracy > 50).length
     const reliability = records.length
       ? Math.max(0, Math.round(100 - (lowAccuracyCount / records.length) * 100))
       : 100
 
     return {
-      totalCheckIns: records.length,
+      totalCheckIns: presentRecords.length,
       monthlyCheckIns: monthlyRecords.length,
       streak,
       checkedToday,

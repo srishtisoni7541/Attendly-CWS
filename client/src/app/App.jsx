@@ -29,8 +29,18 @@ function FloatingVoiceAssistant({ token }) {
   const shouldListenRef = useRef(false)
   const wakeModeRef = useRef(false)
   const wakeActiveRef = useRef(false)
+  const speakingRef = useRef(false)
+  const lastProcessedRef = useRef('')
+  const commandTimerRef = useRef(null)
 
   const sendCommand = useCallback(async (command) => {
+    const normalizedCommand = command.trim().toLowerCase()
+    if (!normalizedCommand || normalizedCommand === lastProcessedRef.current) return
+    lastProcessedRef.current = normalizedCommand
+    if (commandTimerRef.current) window.clearTimeout(commandTimerRef.current)
+    commandTimerRef.current = window.setTimeout(() => {
+      lastProcessedRef.current = ''
+    }, 2500)
     setTranscript(command)
     setAnswer('Thinking...')
     try {
@@ -51,7 +61,11 @@ function FloatingVoiceAssistant({ token }) {
       }
       if ('speechSynthesis' in window) {
         window.speechSynthesis.cancel()
-        window.speechSynthesis.speak(new SpeechSynthesisUtterance(assistantAnswer))
+        const utterance = new SpeechSynthesisUtterance(assistantAnswer)
+        speakingRef.current = true
+        utterance.onend = () => { speakingRef.current = false }
+        utterance.onerror = () => { speakingRef.current = false }
+        window.speechSynthesis.speak(utterance)
       }
     } catch {
       setAnswer('Voice assistant could not reach the server.')
@@ -64,7 +78,7 @@ function FloatingVoiceAssistant({ token }) {
 
     const recognition = new Recognition()
     recognition.lang = 'en-US'
-    recognition.continuous = true
+    recognition.continuous = false
     recognition.interimResults = true
     recognition.onstart = () => setListening(true)
     recognition.onend = () => {
@@ -76,7 +90,7 @@ function FloatingVoiceAssistant({ token }) {
           } catch {
             // Recognition may already be restarting.
           }
-        }, 250)
+        }, 100)
       }
     }
     recognition.onerror = (event) => {
@@ -92,6 +106,7 @@ function FloatingVoiceAssistant({ token }) {
       }
     }
     recognition.onresult = (event) => {
+      if (speakingRef.current) return
       let currentTranscript = ''
       let finalTranscript = ''
       for (let index = event.resultIndex; index < event.results.length; index += 1) {
@@ -888,14 +903,26 @@ function AdminView({ token }) {
   const [records, setRecords] = useState([])
   const [breakRecords, setBreakRecords] = useState([])
   const [employees, setEmployees] = useState([])
+  const [branches, setBranches] = useState([])
+  const [branchName, setBranchName] = useState('')
+  const [branchCode, setBranchCode] = useState('')
+  const [branchAddress, setBranchAddress] = useState('')
+  const [branchMessage, setBranchMessage] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [activePanel, setActivePanel] = useState('attendance')
   const [employeeName, setEmployeeName] = useState('')
   const [employeeUsername, setEmployeeUsername] = useState('')
   const [employeePassword, setEmployeePassword] = useState('')
+  const [employeeBranch, setEmployeeBranch] = useState('')
+  const [selectedEmployeeHistory, setSelectedEmployeeHistory] = useState(null)
   const [employeeMessage, setEmployeeMessage] = useState('')
   const [creatingEmployee, setCreatingEmployee] = useState(false)
+  const [exceptionName, setExceptionName] = useState('')
+  const [exceptionDate, setExceptionDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [exceptionStatus, setExceptionStatus] = useState('Half-day')
+  const [exceptionReason, setExceptionReason] = useState('')
+  const [exceptionMessage, setExceptionMessage] = useState('')
 
   const loadEmployees = useCallback(async () => {
     try {
@@ -909,6 +936,106 @@ function AdminView({ token }) {
       setEmployeeMessage('Could not load employee accounts.')
     }
   }, [token])
+
+  const loadBranches = useCallback(async () => {
+    try {
+      const response = await fetch(`${API_URL}/api/auth/branches`, {
+        credentials: 'include',
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      if (!response.ok) throw new Error()
+      setBranches((await response.json()).branches)
+    } catch {
+      setBranchMessage('Could not load branches.')
+    }
+  }, [token])
+
+  async function createBranch(event) {
+    event.preventDefault()
+    setBranchMessage('')
+    try {
+      const response = await fetch(`${API_URL}/api/auth/branches`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          name: branchName.trim(),
+          code: branchCode.trim(),
+          address: branchAddress.trim(),
+        }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error)
+      setBranchMessage(`${data.branch.name} branch created successfully.`)
+      setBranchName('')
+      setBranchCode('')
+      setBranchAddress('')
+      await loadBranches()
+    } catch (createError) {
+      setBranchMessage(createError.message || 'Could not create branch.')
+    }
+  }
+
+  async function saveException(event) {
+    event.preventDefault()
+    setExceptionMessage('')
+    try {
+      const response = await fetch(`${API_URL}/api/attendance/exception`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          employeeName: exceptionName.trim(),
+          date: exceptionDate,
+          status: exceptionStatus,
+          reason: exceptionReason.trim(),
+        }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error)
+      setExceptionMessage(`${exceptionName} attendance updated to ${exceptionStatus}. Correction was recorded.`)
+      setExceptionReason('')
+      await loadRecords()
+    } catch (saveError) {
+      setExceptionMessage(saveError.message || 'Could not save attendance correction.')
+    }
+  }
+
+  async function transferEmployeeBranch(employeeId, branch) {
+    const availableBranches = branches.map((item) => item.name).join(', ')
+    const nextBranch = window.prompt(
+      `Enter branch name${availableBranches ? ` (${availableBranches})` : ' (create a branch first)'}:`,
+      branch || '',
+    )
+    if (!nextBranch?.trim()) return
+    const effectiveFrom = window.prompt('Enter effective date (YYYY-MM-DD):', new Date().toISOString().slice(0, 10))
+    if (!effectiveFrom) return
+    const reason = window.prompt('Reason / transfer note:', '')?.trim() || ''
+    try {
+      const response = await fetch(`${API_URL}/api/auth/employees/${employeeId}/branch`, {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ branch: nextBranch.trim(), effectiveFrom, reason }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.error)
+      setEmployeeMessage(`Branch changed to ${nextBranch.trim()}, effective ${effectiveFrom}.`)
+      await loadEmployees()
+      await loadRecords()
+    } catch (sectionError) {
+      setEmployeeMessage(sectionError.message || 'Could not transfer employee.')
+    }
+  }
 
   async function createEmployee(event) {
     event.preventDefault()
@@ -926,6 +1053,7 @@ function AdminView({ token }) {
           name: employeeName.trim(),
           username: employeeUsername.trim(),
           password: employeePassword,
+          branch: employeeBranch.trim(),
         }),
       })
       const data = await response.json()
@@ -934,6 +1062,7 @@ function AdminView({ token }) {
       setEmployeeName('')
       setEmployeeUsername('')
       setEmployeePassword('')
+      setEmployeeBranch('')
       loadEmployees()
     } catch (createError) {
       setEmployeeMessage(createError.message || 'Could not create employee.')
@@ -943,13 +1072,17 @@ function AdminView({ token }) {
   }
 
   const exportAttendance = useCallback(() => {
-    const header = ['Employee', 'Date', 'Check-in time', 'Distance (m)', 'GPS accuracy (m)']
+    const header = ['Employee', 'Date', 'Check-in time', 'Status', 'Branch', 'Reason', 'Distance (m)', 'GPS accuracy (m)', 'Source']
     const rows = records.map((record) => [
       record.employeeName,
       record.date,
-      record.checkInAt,
+      record.checkInAt ? new Date(record.checkInAt).toLocaleTimeString() : '',
+      record.status || 'Present',
+      record.branch || record.section || '',
+      record.reason || '',
       record.distance,
       record.accuracy ?? '',
+      record.source || 'Check-in',
     ])
     const csv = [header, ...rows]
       .map((row) => row.map((value) => `"${String(value).replaceAll('"', '""')}"`).join(','))
@@ -983,13 +1116,15 @@ function AdminView({ token }) {
   useEffect(() => {
     const initialLoad = window.setTimeout(loadRecords, 0)
     const initialEmployeesLoad = window.setTimeout(loadEmployees, 0)
+    const initialBranchesLoad = window.setTimeout(loadBranches, 0)
     const timer = window.setInterval(loadRecords, 5000)
     return () => {
       window.clearTimeout(initialLoad)
       window.clearTimeout(initialEmployeesLoad)
+      window.clearTimeout(initialBranchesLoad)
       window.clearInterval(timer)
     }
-  }, [loadEmployees, loadRecords])
+  }, [loadBranches, loadEmployees, loadRecords])
 
   useEffect(() => {
     function handleVoiceAction(event) {
@@ -1009,12 +1144,25 @@ function AdminView({ token }) {
         setEmployeeName(action.name || '')
         setEmployeeUsername(action.username || '')
         setEmployeePassword(action.password || '')
+        setEmployeeBranch(action.branch || '')
         setEmployeeMessage('Voice details filled. Review and click Create employee.')
+      }
+      if (action?.type === 'refreshAttendance') {
+        loadRecords()
+        setActivePanel('attendance')
+      }
+      if (action?.type === 'refreshEmployees') {
+        loadEmployees()
+        setActivePanel('employees')
+      }
+      if (action?.type === 'refreshBranches') {
+        loadBranches()
+        setActivePanel('employees')
       }
     }
     window.addEventListener('attendly-voice-action', handleVoiceAction)
     return () => window.removeEventListener('attendly-voice-action', handleVoiceAction)
-  }, [exportAttendance, loadEmployees])
+  }, [exportAttendance, loadBranches, loadEmployees, loadRecords])
 
   const today = new Date().toISOString().slice(0, 10)
   const todayRecords = records.filter((record) => record.date === today)
@@ -1049,6 +1197,30 @@ function AdminView({ token }) {
         <article><div className="stat-icon orange"><svg viewBox="0 0 24 24"><path d="M12 21s7-6.1 7-12A7 7 0 1 0 5 9c0 5.9 7 12 7 12Z"/><circle cx="12" cy="9" r="2.5"/></svg></div><div><p>Office radius</p><strong>15 m</strong></div></article>
         <article><div className="stat-icon purple"><svg viewBox="0 0 24 24"><path d="M3 21h18M5 21V10l7-5 7 5v11M9 21v-6h6v6"/></svg></div><div><p>Breaks today</p><strong>{breakRecords.filter((record) => record.date === today).length}</strong></div></article>
       </section>
+      <section className="table-card exception-card">
+        <div className="table-heading"><div><h2>Leave & attendance correction</h2><p>Handle half-day, leave, absence and late corrections with an audit trail</p></div></div>
+        <form className="exception-form" onSubmit={saveException}>
+          <label htmlFor="exception-name">Employee</label>
+          <input id="exception-name" list="exception-employees" value={exceptionName} onChange={(event) => setExceptionName(event.target.value)} placeholder="Employee name" />
+          <datalist id="exception-employees">
+            {employees.map((employee) => <option key={employee.id} value={employee.name} />)}
+          </datalist>
+          <label htmlFor="exception-date">Date</label>
+          <input id="exception-date" type="date" value={exceptionDate} onChange={(event) => setExceptionDate(event.target.value)} />
+          <label htmlFor="exception-status">Status</label>
+          <select id="exception-status" value={exceptionStatus} onChange={(event) => setExceptionStatus(event.target.value)}>
+            <option>Present</option>
+            <option>Half-day</option>
+            <option>Absent</option>
+            <option>Leave</option>
+            <option>On-duty</option>
+          </select>
+          <label htmlFor="exception-reason">Reason / correction note</label>
+          <input id="exception-reason" value={exceptionReason} onChange={(event) => setExceptionReason(event.target.value)} placeholder="Example: medical leave approved" />
+          <button type="submit">Save correction</button>
+        </form>
+        {exceptionMessage && <div className="employee-message">{exceptionMessage}</div>}
+      </section>
       <section className="table-card break-log-card">
         <div className="table-heading"><div><h2>Break activity</h2><p>Lunch and tea break logs</p></div><span className="live-pill"><i /> Live</span></div>
         {breakRecords.length === 0 ? (
@@ -1063,7 +1235,20 @@ function AdminView({ token }) {
       </section>
       </>
       ) : (
+      <>
       <section className="employee-management">
+        <div className="employee-setup-column">
+        <form className="employee-create-card" onSubmit={createBranch}>
+          <div className="employee-create-heading"><h2>Create branch</h2><p>Add an office branch before assigning employees</p></div>
+          <label htmlFor="branch-name">Branch name</label>
+          <input id="branch-name" value={branchName} onChange={(event) => setBranchName(event.target.value)} placeholder="Example: Bhopal" />
+          <label htmlFor="branch-code">Branch code</label>
+          <input id="branch-code" value={branchCode} onChange={(event) => setBranchCode(event.target.value.toUpperCase())} placeholder="Example: BPL" />
+          <label htmlFor="branch-address">Address</label>
+          <input id="branch-address" value={branchAddress} onChange={(event) => setBranchAddress(event.target.value)} placeholder="Branch address" />
+          {branchMessage && <div className="employee-message">{branchMessage}</div>}
+          <button type="submit">Create branch</button>
+        </form>
         <form className="employee-create-card" onSubmit={createEmployee}>
           <div className="employee-create-heading"><h2>Add employee</h2><p>Create a login for a new employee</p></div>
           <label htmlFor="employee-name">Full name</label>
@@ -1072,6 +1257,11 @@ function AdminView({ token }) {
           <input id="employee-username" value={employeeUsername} onChange={(event) => setEmployeeUsername(event.target.value)} placeholder="employee@company.com" />
           <label htmlFor="employee-password">Password</label>
           <input id="employee-password" type="password" value={employeePassword} onChange={(event) => setEmployeePassword(event.target.value)} placeholder="Minimum 6 characters" />
+          <label htmlFor="employee-branch">Branch</label>
+          <select id="employee-branch" value={employeeBranch} onChange={(event) => setEmployeeBranch(event.target.value)}>
+            <option value="">Select branch</option>
+            {branches.map((branch) => <option key={branch.id} value={branch.name}>{branch.name} ({branch.code})</option>)}
+          </select>
           {employeeMessage && <div className="employee-message">{employeeMessage}</div>}
           <button type="submit" className="employee-create-button" disabled={creatingEmployee}>
             {creatingEmployee ? (
@@ -1079,19 +1269,52 @@ function AdminView({ token }) {
             ) : 'Create employee'}
           </button>
         </form>
+        {branches.length > 0 && (
+          <div className="branch-list">
+            <strong>Active branches</strong>
+            {branches.map((branch) => <span key={branch.id}>{branch.name} · {branch.code}</span>)}
+          </div>
+        )}
+        </div>
         <div className="employee-list-card">
           <div className="table-heading"><div><h2>Employee accounts</h2><p>{employees.length} employees</p></div></div>
           {employees.length === 0 ? (
             <div className="empty-state"><strong>No employee accounts</strong><p>Create one using the form.</p></div>
           ) : (
-            <div className="table-wrap"><table><thead><tr><th>Employee</th><th>Username</th><th>Role</th></tr></thead><tbody>
+            <div className="table-wrap"><table><thead><tr><th>Employee</th><th>Username</th><th>Branch</th><th>Role</th></tr></thead><tbody>
               {employees.map((employee) => (
-                <tr key={employee.id}><td><div className="employee-name"><span>{employee.name.charAt(0).toUpperCase()}</span><strong>{employee.name}</strong></div></td><td>{employee.username}</td><td><span className="present-pill">Employee</span></td></tr>
+                <tr key={employee.id}><td><button type="button" className="employee-history-button" onClick={() => setSelectedEmployeeHistory(employee)}><div className="employee-name"><span>{employee.name.charAt(0).toUpperCase()}</span><strong>{employee.name}</strong></div></button></td><td>{employee.username}</td><td>{employee.branch ? <><strong>{employee.branch}</strong><button type="button" className="table-text-button" onClick={() => transferEmployeeBranch(employee.id, employee.branch)}>Transfer</button></> : <button type="button" className="table-text-button" onClick={() => transferEmployeeBranch(employee.id, '')}>Assign branch</button>}</td><td><span className="present-pill">Employee</span></td></tr>
               ))}
             </tbody></table></div>
           )}
         </div>
       </section>
+      {selectedEmployeeHistory && (
+        <section className="table-card transfer-history-card">
+          <div className="table-heading">
+            <div><h2>{selectedEmployeeHistory.name} – Branch history</h2><p>{selectedEmployeeHistory.branchHistory?.length || 0} branch assignments recorded</p></div>
+            <button type="button" className="table-text-button" onClick={() => setSelectedEmployeeHistory(null)}>Close</button>
+          </div>
+          {selectedEmployeeHistory.branchHistory?.length ? (
+            <div className="transfer-timeline">
+              {[...selectedEmployeeHistory.branchHistory].reverse().map((item, index) => (
+                <article key={`${item.effectiveFrom}-${index}`} className="transfer-timeline-item">
+                  <span className="transfer-dot" />
+                  <div>
+                    <strong>{item.previousBranch ? `${item.previousBranch} → ${item.branch}` : `Assigned to ${item.branch}`}</strong>
+                    <p>Effective from <b>{item.effectiveFrom}</b></p>
+                    {item.reason && <p>Reason: {item.reason}</p>}
+                    <small>Recorded by {item.changedBy || 'Admin'}{item.changedAt ? ` on ${new Date(item.changedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` : ''}</small>
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <div className="empty-state"><strong>No branch transfers</strong><p>The initial branch assignment will appear here after an employee is added or transferred.</p></div>
+          )}
+        </section>
+      )}
+      </>
       )}
       {activePanel === 'attendance' && (
       <section className="table-card">
@@ -1100,9 +1323,9 @@ function AdminView({ token }) {
         {loading ? <div className="empty-state">Loading records...</div> : todayRecords.length === 0 ? (
           <div className="empty-state"><div className="empty-icon">✓</div><strong>No check-ins yet</strong><p>Employee records will appear here automatically.</p></div>
         ) : (
-          <div className="table-wrap"><table><thead><tr><th>Employee</th><th>Check-in time</th><th>Status</th><th>Distance</th><th>GPS signal</th></tr></thead><tbody>
+          <div className="table-wrap"><table><thead><tr><th>Employee</th><th>Check-in time</th><th>Status</th><th>Branch</th><th>Distance</th><th>GPS signal</th></tr></thead><tbody>
             {todayRecords.map((record) => (
-              <tr key={record.id}><td><div className="employee-name"><span>{record.employeeName.charAt(0).toUpperCase()}<i className="table-live-dot" /></span><strong>{record.employeeName}</strong></div></td><td>{new Date(record.checkInAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</td><td><span className="present-pill">Present</span></td><td>{record.distance} m</td><td>{record.accuracy && record.accuracy > 50 ? <span className="anomaly-pill">Review GPS</span> : <span className="signal-pill">Good</span>}</td></tr>
+              <tr key={record.id}><td><div className="employee-name"><span>{record.employeeName.charAt(0).toUpperCase()}<i className="table-live-dot" /></span><strong>{record.employeeName}</strong></div></td><td>{record.checkInAt ? new Date(record.checkInAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}</td><td><span className="present-pill">{record.status || 'Present'}</span></td><td>{record.branch || record.section || '—'}</td><td>{record.distance != null ? `${record.distance} m` : '—'}</td><td>{record.accuracy && record.accuracy > 50 ? <span className="anomaly-pill">Review GPS</span> : record.accuracy ? <span className="signal-pill">Good</span> : '—'}</td></tr>
             ))}
           </tbody></table></div>
         )}

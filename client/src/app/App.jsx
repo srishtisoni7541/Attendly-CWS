@@ -21,6 +21,139 @@ async function fetchWithRetry(url, options = {}, attempts = 2) {
   throw lastError
 }
 
+function FloatingVoiceAssistant({ token }) {
+  const [listening, setListening] = useState(false)
+  const [transcript, setTranscript] = useState('')
+  const [answer, setAnswer] = useState('')
+  const recognitionRef = useRef(null)
+
+  const sendCommand = useCallback(async (command) => {
+    setTranscript(command)
+    setAnswer('Thinking...')
+    try {
+      const response = await fetch(`${API_URL}/api/ai/chat`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ message: command }),
+      })
+      const data = await response.json()
+      const assistantAnswer = response.ok ? data.answer : data.error
+      setAnswer(assistantAnswer)
+      if (response.ok && data.action) {
+        window.dispatchEvent(new CustomEvent('attendly-voice-action', { detail: data.action }))
+      }
+      if ('speechSynthesis' in window) {
+        window.speechSynthesis.cancel()
+        window.speechSynthesis.speak(new SpeechSynthesisUtterance(assistantAnswer))
+      }
+    } catch {
+      setAnswer('Voice assistant could not reach the server.')
+    }
+  }, [token])
+
+  useEffect(() => {
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
+    if (!Recognition) return undefined
+
+    const recognition = new Recognition()
+    recognition.lang = 'en-US'
+    recognition.continuous = false
+    recognition.interimResults = true
+    recognition.onstart = () => setListening(true)
+    recognition.onend = () => setListening(false)
+    recognition.onerror = (event) => {
+      setListening(false)
+      if (event.error === 'not-allowed') {
+        setAnswer('Microphone permission denied. Allow microphone access in browser settings.')
+      } else if (event.error === 'no-speech') {
+        setAnswer('No speech detected. Please try again.')
+      } else if (event.error === 'network') {
+        setAnswer('Voice recognition network failed. Check your internet connection.')
+      } else {
+        setAnswer(`Voice recognition stopped: ${event.error}`)
+      }
+    }
+    recognition.onresult = (event) => {
+      let currentTranscript = ''
+      let finalTranscript = ''
+      for (let index = event.resultIndex; index < event.results.length; index += 1) {
+        const result = event.results[index][0].transcript
+        currentTranscript += result
+        if (event.results[index].isFinal) finalTranscript += result
+      }
+      setTranscript(currentTranscript.trim())
+      if (finalTranscript.trim()) {
+        void sendCommand(finalTranscript.trim())
+      }
+    }
+    recognitionRef.current = recognition
+
+    function startRecognition() {
+      if (recognitionRef.current?.abort) recognitionRef.current.abort()
+      try {
+        recognitionRef.current?.start()
+      } catch {
+        setAnswer('Voice recognition is already starting. Please try again.')
+      }
+    }
+    window.addEventListener('attendly-activate-voice', startRecognition)
+    return () => {
+      window.removeEventListener('attendly-activate-voice', startRecognition)
+      recognition.abort()
+    }
+  }, [sendCommand])
+
+  function toggleListening() {
+    const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition
+    if (!Recognition) {
+      setAnswer('Voice recognition needs Chrome or Edge over HTTPS.')
+      return
+    }
+    if (window.location.protocol !== 'https:' && window.location.hostname !== 'localhost') {
+      setAnswer('Voice recognition requires an HTTPS website.')
+      return
+    }
+    if (listening) {
+      recognitionRef.current?.stop()
+      return
+    }
+    setTranscript('')
+    setAnswer('')
+    try {
+      recognitionRef.current?.start()
+    } catch {
+      setAnswer('Could not start the microphone. Check browser permission.')
+    }
+  }
+
+  return (
+    <aside className={`floating-voice ${answer ? 'has-answer' : ''}`} aria-live="polite">
+      {(transcript || answer) && (
+        <div className="floating-voice-result">
+          {transcript && <small>You: {transcript}</small>}
+          {answer && <p>{answer}</p>}
+        </div>
+      )}
+      <button
+        type="button"
+        className={`floating-voice-button ${listening ? 'listening' : ''}`}
+        onClick={toggleListening}
+        aria-label={listening ? 'Stop voice assistant' : 'Start voice assistant'}
+        title="Voice assistant"
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Z" />
+          <path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v3M8 22h8" />
+        </svg>
+      </button>
+    </aside>
+  )
+}
+
 function Login({ onLogin }) {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -1027,6 +1160,7 @@ function App() {
         onAI={() => {
           setProfileOpen(false)
           setAIOpen(true)
+          window.dispatchEvent(new CustomEvent('attendly-activate-voice'))
         }}
         aiOpen={aiOpen}
         onDashboard={() => {
@@ -1036,6 +1170,7 @@ function App() {
         dashboardOpen={!profileOpen && !aiOpen}
         standalone={standalone}
       />
+      <FloatingVoiceAssistant token={session.token} />
       {aiOpen
         ? (
           <main className={session.user.role === 'admin' ? 'admin-layout ai-page' : 'employee-layout ai-page'}>
